@@ -24,6 +24,14 @@ Root `AGENTS.md` has the workspace mission and session protocol.
 - Working branch of record: **`port/integration`** (what to build and branch from). `main` is the
   untouched upstream mirror. `origin` = `https://github.com/emdee52/OrcaSlicer.git`; `upstream`
   push is disabled.
+- **PF-10-paint-load — the support painter keeps a volume's typed paint** (merged 2026-11-26, patch
+  90, notes `notes/PF-10-paint-load.md`). `GLGizmoFdmSupports::update_from_model_object()` rebuilt
+  its selectors with a cap of the legacy maximum state (`EnforcerBlockerType::BLOCKER`), so the typed
+  styles PF-10 paints (3 Snug, 4 Grid, 5 Organic, 6 NeoWave) were dropped on load and then erased
+  from the model on write-back: reopen the painter and the paint was gone, slice again and the
+  support was gone with it. The painter now loads with the registry's own maximum state
+  (`OrcaExt::support_paint_max_state()`). The plain Default enforcer was unaffected, which is what
+  pinned it. Full `ctest` 3562/3562.
 - **MB-3 — Merge selected parts** (merged 2026-11-05, patch `88_MB-3.patch`, notes `notes/MB-3.md`).
   Two or more selected parts of one object are unioned (mcut, in object space) and replaced **in place**,
   so the object, its instances, its settings and the unselected parts stay. Negative volumes are accepted
