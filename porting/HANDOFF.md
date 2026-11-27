@@ -24,6 +24,14 @@ Root `AGENTS.md` has the workspace mission and session protocol.
 - Working branch of record: **`port/integration`** (what to build and branch from). `main` is the
   untouched upstream mirror. `origin` = `https://github.com/emdee52/OrcaSlicer.git`; `upstream`
   push is disabled.
+- **CUT-4 — Split the parts of a cut result that do not touch each other** (branch `port/CUT-4`,
+  patch `91_CUT-4.patch`, notes `notes/CUT-4.md`, user test pending). New "Split disconnected parts"
+  checkbox in the Cut tool: every kept solid is split into the shells that do not touch, as parts of the
+  result object with "Cut to parts" and as separate objects without it. The pass runs on the cut results
+  right before `finalize()`, so the painting remap follows each shell; connector plugs, dowels and the
+  contour cut's internal connector-only cut are never split. `[Cut]` 21 cases green, libslic3r suite
+  1972/1972. App link and the MCP runtime check were still pending a running slicer the build could not
+  replace - do those first, then the user test.
 - **PF-10-paint-load — the support painter keeps a volume's typed paint** (merged 2026-11-26, patch
   90, notes `notes/PF-10-paint-load.md`). `GLGizmoFdmSupports::update_from_model_object()` rebuilt
   its selectors with a cap of the legacy maximum state (`EnforcerBlockerType::BLOCKER`), so the typed

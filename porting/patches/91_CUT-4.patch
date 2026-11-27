@@ -1,0 +1,506 @@
+From ce9dba466759d3d87cbea4b80650f78e7b68b80a Mon Sep 17 00:00:00 2001
+From: emdee52 <emdee7101@gmail.com>
+Date: Thu, 26 Nov 2026 20:28:59 -0700
+Subject: [PATCH] Cut tool: split the parts of a cut result that do not touch
+ each other
+
+A kept solid can hold several shells that do not touch (an object made of
+disjoint solids). The new "Split disconnected parts" toggle splits each one
+into its own part: parts of the result object with "Cut to parts", separate
+objects without it.
+
+ModelObjectCutAttribute::SplitDisconnectedParts drives a pass on the cut
+results right before finalize(), so the existing painting remap follows each
+shell. Coincident vertices are welded first, otherwise a merged or boolean
+mesh reads its seams as loose shells. When the shells become objects, each one
+is cloned with the result object's config/instances/materials/cut id and keeps
+the modifiers and connector holes its bounding box reaches.
+
+The contour cut's internal connector-only cut drops the attribute, and the
+dormant groove parts branch stays out.
+
+Tests: tests/libslic3r/test_cut.cpp, 4 cases.
+---
+ src/libslic3r/CutUtils.cpp                   |  90 ++++++++++-
+ src/libslic3r/CutUtils.hpp                   |  10 +-
+ src/libslic3r/enum_bitmask.hpp               |   3 +
+ src/slic3r/GUI/Gizmos/GLGizmoCut.cpp         |  22 ++-
+ src/slic3r/GUI/Gizmos/GLGizmoCut.hpp         |  10 ++
+ src/slic3r/GUI/OrcaMCP/OrcaMCPGizmoTools.cpp |   6 +-
+ tests/libslic3r/test_cut.cpp                 | 152 +++++++++++++++++++
+ 7 files changed, 287 insertions(+), 6 deletions(-)
+
+diff --git a/src/libslic3r/CutUtils.cpp b/src/libslic3r/CutUtils.cpp
+index 857084ff07..fc21f9e649 100644
+--- a/src/libslic3r/CutUtils.cpp
++++ b/src/libslic3r/CutUtils.cpp
+@@ -713,6 +713,70 @@ void Cut::finalize(const ModelObjectPtrs& objects, const std::vector<std::option
+ }
+ 
+ 
++// [ORCAPORT:CUT-4] BEGIN - split every kept solid into the shells that do not touch each other
++// A shell is found by shared vertex indices, so the mesh is welded first: a boolean result or a volume
++// merged from several pieces carries duplicated vertices where its pieces meet, which would read as a
++// seam.
++void Cut::split_disconnected(ModelObjectPtrs& objects)
++{
++    const bool   keep_as_parts = m_attributes.has(ModelObjectCutAttribute::KeepAsParts);
++    const size_t result_count  = objects.size();
++    for (size_t object_idx = 0; object_idx < result_count; ++object_idx) {
++        ModelObject* object = objects[object_idx];
++        if (object == nullptr)
++            continue;
++
++        // Shells of the kept solids. The first shell of a solid stays in this object, the others
++        // become objects of their own below unless the cut keeps everything as parts.
++        std::vector<ModelVolume*> loose_shells;
++        for (size_t vol_idx = 0; vol_idx < object->volumes.size(); ++vol_idx) {
++            ModelVolume* volume = object->volumes[vol_idx];
++            if (!volume->is_model_part() || volume->is_cut_connector())
++                continue;
++            TriangleMesh welded = volume->mesh();
++            its_merge_vertices(welded.its);
++            if (!welded.is_splittable())
++                continue;
++            volume->set_mesh(std::move(welded));
++            // ModelVolume::split() replaces the volume by its first shell and inserts the rest right
++            // after it. It leaves painting alone (remap_paint=false), as finalize() remaps the
++            // pre-cut painting into every resulting volume.
++            const size_t shell_count = volume->split(1, false);
++            for (size_t shell_idx = 1; shell_idx < shell_count; ++shell_idx)
++                loose_shells.push_back(object->volumes[vol_idx + shell_idx]);
++            vol_idx += shell_count - 1;
++        }
++        if (keep_as_parts || loose_shells.empty())
++            continue;
++
++        // One object per shell. The clone carries the result object's config, instances, materials
++        // and cut id, and the shell keeps its own transform, so nothing moves. A modifier or
++        // connector hole goes with every shell its bounding box reaches - the same rule the
++        // modifiers left behind by the cut are pruned by.
++        const ModelInstance* instance        = m_instance >= 0 && m_instance < int(object->instances.size()) ? object->instances[m_instance] : nullptr;
++        const Transform3d    instance_matrix = instance != nullptr ? instance->get_transformation().get_matrix() : Transform3d::Identity();
++        for (ModelVolume* shell : loose_shells) {
++            ModelObject* new_object = nullptr;
++            object->clone_for_cut(&new_object);
++            new_object->name = shell->name;
++            new_object->add_volume(*shell);
++
++            const BoundingBoxf3 shell_bb = shell->mesh().transformed_bounding_box(instance_matrix * shell->get_matrix());
++            for (const ModelVolume* volume : object->volumes)
++                if (!volume->is_model_part() &&
++                    volume->mesh().transformed_bounding_box(instance_matrix * volume->get_matrix()).intersects(shell_bb))
++                    new_object->add_volume(*volume);
++            objects.push_back(new_object);
++
++            const auto shell_it = std::find(object->volumes.begin(), object->volumes.end(), shell);
++            if (shell_it != object->volumes.end())
++                object->delete_volume(size_t(shell_it - object->volumes.begin()));
++        }
++    }
++}
++// [ORCAPORT:CUT-4] END
++
++
+ const ModelObjectPtrs& Cut::perform_split(
+     const std::function<void(const ModelVolume*, const Transform3d& instance_matrix, ModelObject* upper, ModelObject* lower, bool& ok)>& split_solid_volume)
+ {
+@@ -828,6 +892,11 @@ const ModelObjectPtrs& Cut::perform_split(
+         }
+     }
+ 
++    // [ORCAPORT:CUT-4] BEGIN - split each kept solid into the shells that do not touch each other
++    if (m_attributes.has(ModelObjectCutAttribute::SplitDisconnectedParts))
++        split_disconnected(cut_object_ptrs);
++    // [ORCAPORT:CUT-4] END
++
+     finalize(cut_object_ptrs, saved_paintings);
+ 
+     BOOST_LOG_TRIVIAL(trace) << "ModelObject::cut - end";
+@@ -1025,6 +1094,11 @@ const ModelObjectPtrs& Cut::perform_by_contour(const ModelObject* src_object, st
+         // Now merge all model parts together:
+         merge_solid_parts_inside_object(cut_object_ptrs);
+ 
++        // [ORCAPORT:CUT-4] BEGIN - split each kept solid into the shells that do not touch each other
++        if (m_attributes.has(ModelObjectCutAttribute::SplitDisconnectedParts))
++            split_disconnected(cut_object_ptrs);
++        // [ORCAPORT:CUT-4] END
++
+         // replace initial objects in model with cut object 
+         finalize(cut_object_ptrs, saved_paintings);
+     }
+@@ -1038,7 +1112,9 @@ const ModelObjectPtrs& Cut::perform_by_contour(const ModelObject* src_object, st
+         volumes.erase(volumes.begin(), volumes.begin() + cut_parts_cnt);
+ 
+         // Perform cut just to get connectors
+-        Cut cut(cut_mo, m_instance, m_cut_matrix, m_attributes);
++        // [ORCAPORT:CUT-4] BEGIN - the internal connector-only cut must not split its solids
++        Cut cut(cut_mo, m_instance, m_cut_matrix, m_attributes.without(ModelObjectCutAttribute::SplitDisconnectedParts));
++        // [ORCAPORT:CUT-4] END
+         const ModelObjectPtrs& cut_connectors_obj = cut.perform_with_plane();
+         assert(dowels_count > 0 ? cut_connectors_obj.size() >= 3 : cut_connectors_obj.size() == 2);
+ 
+@@ -1056,6 +1132,11 @@ const ModelObjectPtrs& Cut::perform_by_contour(const ModelObject* src_object, st
+         // Now merge all model parts together:
+         merge_solid_parts_inside_object(cut_object_ptrs);
+ 
++        // [ORCAPORT:CUT-4] BEGIN - split each kept solid into the shells that do not touch each other
++        if (m_attributes.has(ModelObjectCutAttribute::SplitDisconnectedParts))
++            split_disconnected(cut_object_ptrs);
++        // [ORCAPORT:CUT-4] END
++
+         // replace initial objects in model with cut object
+         finalize(cut_object_ptrs, saved_paintings);
+ 
+@@ -1256,6 +1337,8 @@ const ModelObjectPtrs& Cut::perform_with_groove(const Groove&       groove,
+ 
+         // add lower object to the cut_object_ptrs just to correct delete it from the Model destructor and avoid memory leaks
+         cut_object_ptrs.push_back(lower);
++        // [ORCAPORT:CUT-4] this parts variant is not reachable from the gizmo (a groove cut is never kept as
++        // parts) and its list holds the leftovers above, so split_disconnected() stays off here.
+     }
+     else {
+         // add modifiers if object has any
+@@ -1273,6 +1356,11 @@ const ModelObjectPtrs& Cut::perform_with_groove(const Groove&       groove,
+ 
+         // Now merge all model parts together:
+         merge_solid_parts_inside_object(cut_object_ptrs);
++
++        // [ORCAPORT:CUT-4] BEGIN - split each kept solid into the shells that do not touch each other
++        if (m_attributes.has(ModelObjectCutAttribute::SplitDisconnectedParts))
++            split_disconnected(cut_object_ptrs);
++        // [ORCAPORT:CUT-4] END
+     }
+ 
+     finalize(cut_object_ptrs, saved_paintings);
+diff --git a/src/libslic3r/CutUtils.hpp b/src/libslic3r/CutUtils.hpp
+index e0e4787d03..163a2962b8 100644
+--- a/src/libslic3r/CutUtils.hpp
++++ b/src/libslic3r/CutUtils.hpp
+@@ -16,7 +16,7 @@ using ModelObjectPtrs = std::vector<ModelObject*>;
+ // A connector hole reaches this far out of the cut face, so the face is open instead of covered by a coplanar skin.
+ inline constexpr double CONNECTOR_HOLE_OVERLAP = 0.05;
+ 
+-enum class ModelObjectCutAttribute : int { KeepUpper, KeepLower, KeepAsParts, FlipUpper, FlipLower, PlaceOnCutUpper, PlaceOnCutLower, CreateDowels, InvalidateCutInfo, KeepPaint };
++enum class ModelObjectCutAttribute : int { KeepUpper, KeepLower, KeepAsParts, FlipUpper, FlipLower, PlaceOnCutUpper, PlaceOnCutLower, CreateDowels, InvalidateCutInfo, KeepPaint, SplitDisconnectedParts }; // [ORCAPORT:CUT-4] SplitDisconnectedParts
+ using ModelObjectCutAttributes = enum_bitmask<ModelObjectCutAttribute>;
+ ENABLE_ENUM_BITMASK_OPERATORS(ModelObjectCutAttribute);
+ 
+@@ -104,6 +104,14 @@ class Cut {
+     void post_process(ModelObject* upper_object, ModelObject* lower_object, ModelObjectPtrs& objects);
+     void finalize(const ModelObjectPtrs& objects, const std::vector<std::optional<TriangleSelector::SavedPainting>>& saved_paintings);
+ 
++    // [ORCAPORT:CUT-4] BEGIN - split the parts of a cut result that do not touch each other
++    // A kept solid can consist of several shells that do not touch each other (an object made of
++    // disjoint solids). Split each one into its own part: parts of the one result object with
++    // KeepAsParts, separate objects appended to `objects` otherwise. Runs before finalize(), which
++    // remaps the pre-cut painting into every resulting volume, so painting follows each shell.
++    void split_disconnected(ModelObjectPtrs& objects);
++    // [ORCAPORT:CUT-4] END
++
+     // Shared driver for every solid-splitting cut mode. `split_solid_volume` fills the keep-upper
+     // (inside) and keep-lower (outside) objects for one model part; `ok` is set to false when the
+     // split could not be performed, which aborts the whole cut and leaves the model untouched.
+diff --git a/src/libslic3r/enum_bitmask.hpp b/src/libslic3r/enum_bitmask.hpp
+index 1ce6804853..70dc4fefa3 100644
+--- a/src/libslic3r/enum_bitmask.hpp
++++ b/src/libslic3r/enum_bitmask.hpp
+@@ -35,6 +35,9 @@ public:
+ 
+     // Combine with another enum_bitmask of the same type.
+     constexpr enum_bitmask operator|(enum_bitmask<option_type> t) const { return enum_bitmask(m_bits | t.m_bits); }
++
++    // Clear the bit corresponding to the given option.
++    constexpr enum_bitmask without(option_type t) const { return enum_bitmask(m_bits & ~mask_value(t)); } // [ORCAPORT:CUT-4] the cut drops one attribute for its own internal cut
+     
+     // Set the bit corresponding to the given option.
+     constexpr void operator|=(option_type t) { m_bits = enum_bitmask(m_bits | mask_value(t)); }
+diff --git a/src/slic3r/GUI/Gizmos/GLGizmoCut.cpp b/src/slic3r/GUI/Gizmos/GLGizmoCut.cpp
+index 688debec75..91948d893e 100644
+--- a/src/slic3r/GUI/Gizmos/GLGizmoCut.cpp
++++ b/src/slic3r/GUI/Gizmos/GLGizmoCut.cpp
+@@ -3858,6 +3858,16 @@ void GLGizmoCut3D::render_cut_plane_input_window(CutConnectors &connectors, floa
+                 m_rotate_upper = m_rotate_lower = false;
+             }
+         m_imgui->disabled_end();
++
++        // [ORCAPORT:CUT-4] BEGIN - toggle: split the parts of the cut result that do not touch
++        // Stays available in every mode; whether the loose shells end up as parts or as objects
++        // depends on "Cut to parts" above.
++        m_imgui->bbl_checkbox(_L("Split disconnected parts"), m_split_disconnected);
++        if (ImGui::IsItemHovered())
++            m_imgui->tooltip(_u8L("Parts of the cut result that do not touch each other become separate parts, "
++                                  "or separate objects when \"Cut to parts\" is off."),
++                             ImGui::GetFontSize() * 20.0f);
++        // [ORCAPORT:CUT-4] END
+     }
+ 
+     ImGui::Separator();
+@@ -4631,13 +4641,17 @@ void GLGizmoCut3D::perform_cut(const Selection& selection)
+         wxBusyCursor wait;
+ 
+         const bool keep_painting = GUI::wxGetApp().app_config->get_bool("keep_painting");
++        // [ORCAPORT:CUT-4] BEGIN - split each kept solid into the parts that do not touch each other
++        const auto split_attribute = only_if(m_split_disconnected, ModelObjectCutAttribute::SplitDisconnectedParts);
++        // [ORCAPORT:CUT-4] END
+         ModelObjectCutAttributes attributes;
+         if (single_part_cut) {
+             // Only the selected part is cut; the rest is carried over untouched into the same object.
+             attributes = ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower |
+                          ModelObjectCutAttribute::KeepAsParts |
+                          only_if(keep_painting, ModelObjectCutAttribute::KeepPaint) |
+-                         ModelObjectCutAttribute::InvalidateCutInfo;
++                         ModelObjectCutAttribute::InvalidateCutInfo |
++                         split_attribute; // [ORCAPORT:CUT-4]
+         }
+         else if (cut_with_shape) {
+             // CUT-3: only keep/flip and paint apply to a shaped cut; no connectors or place-on-cut.
+@@ -4646,7 +4660,8 @@ void GLGizmoCut3D::perform_cut(const Selection& selection)
+                          only_if(m_keep_as_parts, ModelObjectCutAttribute::KeepAsParts) |
+                          only_if(m_rotate_upper, ModelObjectCutAttribute::FlipUpper) |
+                          only_if(m_rotate_lower, ModelObjectCutAttribute::FlipLower) |
+-                         only_if(keep_painting, ModelObjectCutAttribute::KeepPaint);
++                         only_if(keep_painting, ModelObjectCutAttribute::KeepPaint) |
++                         split_attribute; // [ORCAPORT:CUT-4]
+         }
+         else {
+             attributes = only_if(has_connectors ? true : m_keep_upper, ModelObjectCutAttribute::KeepUpper) |
+@@ -4658,7 +4673,8 @@ void GLGizmoCut3D::perform_cut(const Selection& selection)
+                          only_if(m_rotate_lower, ModelObjectCutAttribute::FlipLower) |
+                          only_if(dowels_count > 0, ModelObjectCutAttribute::CreateDowels) |
+                          only_if(!has_connectors && !cut_with_groove && cut_mo->cut_id.id().invalid(), ModelObjectCutAttribute::InvalidateCutInfo) |
+-                         only_if(keep_painting, ModelObjectCutAttribute::KeepPaint);
++                         only_if(keep_painting, ModelObjectCutAttribute::KeepPaint) |
++                         split_attribute; // [ORCAPORT:CUT-4]
+ 
+             // update cut_id for the cut object in respect to the attributes
+             update_object_cut_id(cut_mo->cut_id, attributes, dowels_count);
+diff --git a/src/slic3r/GUI/Gizmos/GLGizmoCut.hpp b/src/slic3r/GUI/Gizmos/GLGizmoCut.hpp
+index e028c74647..625207f09e 100644
+--- a/src/slic3r/GUI/Gizmos/GLGizmoCut.hpp
++++ b/src/slic3r/GUI/Gizmos/GLGizmoCut.hpp
+@@ -132,6 +132,12 @@ class GLGizmoCut3D : public GLGizmoBase
+     bool m_rotate_upper{ false };
+     bool m_rotate_lower{ false };
+ 
++    // [ORCAPORT:CUT-4] BEGIN - split the parts of a cut result that do not touch each other
++    // A kept solid may consist of several shells that do not touch each other. Split each one into its
++    // own part: parts of the result object with "Cut to parts", separate objects without it.
++    bool m_split_disconnected{ false };
++    // [ORCAPORT:CUT-4] END
++
+     // CUT-2: when the user selected a single MODEL_PART volume of a multi-part object, only that
+     // part is cut and every other part is carried into the single result object untouched. Empty
+     // means the whole object/instance is cut (stock behaviour). Requires KeepAsParts.
+@@ -342,6 +348,10 @@ public:
+     void   gizmo_set_keep_lower(bool keep) { m_keep_lower = keep; }
+     bool   gizmo_keep_as_parts() const { return m_keep_as_parts; }
+     void   gizmo_set_keep_as_parts(bool keep) { m_keep_as_parts = keep; }
++    // [ORCAPORT:CUT-4] BEGIN - split the parts of the cut result that do not touch each other
++    bool   gizmo_split_disconnected() const { return m_split_disconnected; }
++    void   gizmo_set_split_disconnected(bool split) { m_split_disconnected = split; }
++    // [ORCAPORT:CUT-4] END
+     // CUT-2 single-part cut: -1 = whole object, otherwise a MODEL_PART volume index.
+     bool   gizmo_single_part() const { return is_single_part_cut(); }
+     int    gizmo_cut_volume() const { return m_cut_volume_idxs.empty() ? -1 : m_cut_volume_idxs.front(); }
+diff --git a/src/slic3r/GUI/OrcaMCP/OrcaMCPGizmoTools.cpp b/src/slic3r/GUI/OrcaMCP/OrcaMCPGizmoTools.cpp
+index fc3712d956..991b13bb15 100644
+--- a/src/slic3r/GUI/OrcaMCP/OrcaMCPGizmoTools.cpp
++++ b/src/slic3r/GUI/OrcaMCP/OrcaMCPGizmoTools.cpp
+@@ -417,6 +417,7 @@ nlohmann::json cut_gizmo_state(GLGizmoCut3D &g, GLCanvas3D *canvas)
+         {"keep_upper", g.gizmo_keep_upper()},
+         {"keep_lower", g.gizmo_keep_lower()},
+         {"keep_as_parts", g.gizmo_keep_as_parts()},
++        {"split_disconnected", g.gizmo_split_disconnected()}, // [ORCAPORT:CUT-4]
+         {"plane_normal", vec3_json(g.gizmo_plane_normal())},
+         {"plane_center", vec3_json(g.gizmo_plane_center())},
+         {"plane_offset", g.gizmo_plane_offset()},
+@@ -1212,7 +1213,8 @@ void OrcaMCPServer::register_gizmo_tools()
+         "a multi-part object; -1 = whole object), 'set_plane_normal' (align the cut plane to a "
+         "normal, e.g. a face normal - the same path as the interactive 'Pick flat face' mode), "
+         "'set_plane_center' (plane point), 'shift_cut' (move the plane along its normal by delta mm), "
+-        "'set_mode' (0=Planar, 1=Dovetail, 2=Shape), 'set_keep' (keep_upper/keep_lower/keep_as_parts), "
++        "'set_mode' (0=Planar, 1=Dovetail, 2=Shape), 'set_keep' (keep_upper/keep_lower/keep_as_parts/"
++        "split_disconnected), " // [ORCAPORT:CUT-4]
+         "'set_shape' (profile kind 0=circle, 1=square, 2=hexagon, size in mm, optional through and "
+         "depth in mm; switches to Shape mode), "
+         "'flip' (swap upper/lower), 'reset' (reset plane and connectors), 'apply' (perform the cut), "
+@@ -1237,6 +1239,7 @@ void OrcaMCPServer::register_gizmo_tools()
+                 {"keep_upper", {{"type", "boolean"}, {"description", "Keep the part above the plane, for action=set_keep."}}},
+                 {"keep_lower", {{"type", "boolean"}, {"description", "Keep the part below the plane, for action=set_keep."}}},
+                 {"keep_as_parts", {{"type", "boolean"}, {"description", "Keep both halves as parts of one object, for action=set_keep."}}},
++                {"split_disconnected", {{"type", "boolean"}, {"description", "Split the parts of the cut result that do not touch each other into separate parts (or separate objects when keep_as_parts is off), for action=set_keep."}}}, // [ORCAPORT:CUT-4]
+                 {"shape_kind", {{"type", "integer"}, {"description", "0=circle, 1=square, 2=hexagon, for action=set_shape."}}},
+                 {"shape_size", {{"type", "number"}, {"description", "Shape size in mm (diameter / side / across-flats), for action=set_shape."}}},
+                 {"through", {{"type", "boolean"}, {"description", "Cut all the way through (default true); false cuts a blind pocket of 'depth' mm, for action=set_shape."}}},
+@@ -1306,6 +1309,7 @@ void OrcaMCPServer::register_gizmo_tools()
+                     if (need("keep_upper")) g->gizmo_set_keep_upper(params["keep_upper"].get<bool>());
+                     if (need("keep_lower")) g->gizmo_set_keep_lower(params["keep_lower"].get<bool>());
+                     if (need("keep_as_parts")) g->gizmo_set_keep_as_parts(params["keep_as_parts"].get<bool>());
++                    if (need("split_disconnected")) g->gizmo_set_split_disconnected(params["split_disconnected"].get<bool>()); // [ORCAPORT:CUT-4]
+                     canvas->set_as_dirty();
+                 } else if (action == "set_shape") {
+                     if (!need("shape_kind"))
+diff --git a/tests/libslic3r/test_cut.cpp b/tests/libslic3r/test_cut.cpp
+index 19f7a5b382..a5072c8673 100644
+--- a/tests/libslic3r/test_cut.cpp
++++ b/tests/libslic3r/test_cut.cpp
+@@ -335,3 +335,155 @@ TEST_CASE("Cut by contour keeps each part's filament", "[Cut]")
+     std::sort(filaments.begin(), filaments.end());
+     REQUIRE(filaments == std::vector<int>{ 1, 2 });
+ }
++
++// [ORCAPORT:CUT-4] BEGIN - split the parts of a cut result that do not touch each other
++namespace {
++
++// One solid volume made of two cubes that do not touch: a single mesh holding two shells, which is
++// what an object made of disjoint solids is. Both cubes cross the plane z = 0, so a planar cut
++// leaves two loose shells on each side.
++ModelObject* add_two_islands(Model& model)
++{
++    TriangleMesh left = make_cube(12.5, 12.5, 25.);
++    left.translate(-18.75f, -6.25f, -12.5f);
++    TriangleMesh right = make_cube(12.5, 12.5, 25.);
++    right.translate(6.25f, -6.25f, -12.5f);
++    left.merge(right);
++
++    ModelObject* object = model.add_object();
++    object->add_volume(std::move(left));
++    object->add_instance();
++    return object;
++}
++
++// World-space bounding box of a part: the cut centers a cut volume's mesh and keeps its placement in
++// the volume transform, so the mesh box alone is not where the part is.
++BoundingBoxf3 part_world_box(const ModelVolume& part)
++{
++    const ModelObject* object   = part.get_object();
++    const ModelInstance* instance = object != nullptr && !object->instances.empty() ? object->instances.front() : nullptr;
++    const Transform3d  trafo    = instance != nullptr ? instance->get_transformation().get_matrix() : Transform3d::Identity();
++    return part.mesh().transformed_bounding_box(trafo * part.get_matrix());
++}
++
++} // namespace
++
++TEST_CASE("A cut leaves loose parts as parts of one object", "[Cut]")
++{
++    {
++        Model        model;
++        ModelObject* object = add_two_islands(model);
++
++        Cut cut(object, 0, Transform3d::Identity(),
++                ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower |
++                    ModelObjectCutAttribute::KeepAsParts);
++        const ModelObjectPtrs& objects = cut.perform_with_plane();
++
++        // Each side keeps its two shells inside one volume, which is the behaviour without the toggle.
++        REQUIRE(objects.size() == 1);
++        REQUIRE(model_parts(*objects.front()).size() == 2);
++        for (const ModelVolume* part : model_parts(*objects.front()))
++            REQUIRE(part->is_splittable());
++    }
++
++    Model        model;
++    ModelObject* object = add_two_islands(model);
++
++    Cut cut(object, 0, Transform3d::Identity(),
++            ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower |
++                ModelObjectCutAttribute::KeepAsParts | ModelObjectCutAttribute::SplitDisconnectedParts);
++    const ModelObjectPtrs& objects = cut.perform_with_plane();
++
++    REQUIRE(objects.size() == 1);
++    const std::vector<const ModelVolume*> parts = model_parts(*objects.front());
++    REQUIRE(parts.size() == 4);
++    for (const ModelVolume* part : parts)
++        REQUIRE_FALSE(part->is_splittable());
++}
++
++TEST_CASE("A cut leaves loose parts as separate objects when Cut to parts is off", "[Cut]")
++{
++    {
++        Model        model;
++        ModelObject* object = add_two_islands(model);
++
++        Cut cut(object, 0, Transform3d::Identity(),
++                ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower);
++        const ModelObjectPtrs& objects = cut.perform_with_plane();
++
++        REQUIRE(objects.size() == 2);
++        for (const ModelObject* object : objects)
++            REQUIRE(model_parts(*object).size() == 1);
++    }
++
++    Model        model;
++    ModelObject* object = add_two_islands(model);
++
++    Cut cut(object, 0, Transform3d::Identity(),
++            ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower |
++                ModelObjectCutAttribute::SplitDisconnectedParts);
++    const ModelObjectPtrs& objects = cut.perform_with_plane();
++
++    // Four loose shells, one object each, none of them left in a second part.
++    REQUIRE(objects.size() == 4);
++    size_t left_side = 0;
++    for (const ModelObject* object : objects) {
++        const std::vector<const ModelVolume*> parts = model_parts(*object);
++        REQUIRE(parts.size() == 1);
++        REQUIRE_FALSE(parts.front()->is_splittable());
++        if (part_world_box(*parts.front()).min.x() < 0.)
++            ++left_side;
++    }
++    REQUIRE(left_side == 2);
++}
++
++TEST_CASE("A solid part is not split by the toggle", "[Cut]")
++{
++    Model        model;
++    ModelObject* object = add_single_part_box(model);
++
++    Cut cut(object, 0, Transform3d::Identity(),
++            ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower |
++                ModelObjectCutAttribute::SplitDisconnectedParts);
++    const ModelObjectPtrs& objects = cut.perform_with_plane();
++
++    REQUIRE(objects.size() == 2);
++    for (const ModelObject* object : objects) {
++        REQUIRE(model_parts(*object).size() == 1);
++        REQUIRE_FALSE(model_parts(*object).front()->is_splittable());
++    }
++}
++
++TEST_CASE("A split loose part takes the modifiers that reach it", "[Cut]")
++{
++    Model        model;
++    ModelObject* object = add_two_islands(model);
++
++    // A modifier overlapping only the left island above the plane.
++    TriangleMesh modifier_mesh = make_cube(5., 5., 5.);
++    modifier_mesh.translate(-15.f, -2.5f, 3.5f);
++    object->add_volume(std::move(modifier_mesh), ModelVolumeType::NEGATIVE_VOLUME);
++
++    Cut cut(object, 0, Transform3d::Identity(),
++            ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower |
++                ModelObjectCutAttribute::SplitDisconnectedParts);
++    const ModelObjectPtrs& objects = cut.perform_with_plane();
++
++    REQUIRE(objects.size() == 4);
++    size_t left_upper = 0;
++    for (const ModelObject* new_object : objects) {
++        const std::vector<const ModelVolume*> parts = model_parts(*new_object);
++        REQUIRE(parts.size() == 1);
++        // The modifier is carried, never split: an object holds the shell and at most the modifier.
++        REQUIRE(new_object->volumes.size() <= 2);
++
++        const BoundingBoxf3 box = part_world_box(*parts.front());
++        if (box.min.x() < 0. && box.min.z() >= 0.) {
++            ++left_upper;
++            // The shell the modifier reaches is the one it stays with.
++            REQUIRE(new_object->volumes.size() == 2);
++        }
++    }
++    REQUIRE(left_upper == 1);
++}
++// [ORCAPORT:CUT-4] END
+-- 
+2.43.0.windows.1
+
