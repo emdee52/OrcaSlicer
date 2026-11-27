@@ -24,15 +24,16 @@ Root `AGENTS.md` has the workspace mission and session protocol.
 - Working branch of record: **`port/integration`** (what to build and branch from). `main` is the
   untouched upstream mirror. `origin` = `https://github.com/emdee52/OrcaSlicer.git`; `upstream`
   push is disabled.
-- **CUT-4 — Split the parts of a cut result that do not touch each other** (branch `port/CUT-4`,
-  patch `91_CUT-4.patch`, notes `notes/CUT-4.md`, user test pending). New "Split disconnected parts"
-  checkbox in the Cut tool: every kept solid is split into the shells that do not touch, as parts of the
+- **CUT-4 — Split the parts of a cut result that do not touch each other** (merged 2026-11-26 on the
+  user's confirmation after testing, `439bb6edbf`, patch `91_CUT-4.patch`, notes `notes/CUT-4.md`,
+  branch `port/CUT-4` stays as its record). New "Split disconnected parts" checkbox in the Cut tool:
+  every kept solid is split into the shells that do not touch, as parts of the
   result object with "Cut to parts" and as separate objects without it. The pass runs on the cut results
   right before `finalize()`, so the painting remap follows each shell; connector plugs, dowels and the
   contour cut's internal connector-only cut are never split. `[Cut]` 21 cases green, libslic3r suite
   1972/1972, app builds, and the MCP runtime check passed: toggle off → 1 object with 2 parts (stock),
   on → 1 object with 4 parts, on with "Cut to parts" off → 4 objects, one per island per half.
-  `scripts/tools_schema.py` regenerated. Only the user test is left.
+  `scripts/tools_schema.py` regenerated.
 - **PF-10-paint-load — the support painter keeps a volume's typed paint** (merged 2026-11-26, patch
   90, notes `notes/PF-10-paint-load.md`). `GLGizmoFdmSupports::update_from_model_object()` rebuilt
   its selectors with a cap of the legacy maximum state (`EnforcerBlockerType::BLOCKER`), so the typed
