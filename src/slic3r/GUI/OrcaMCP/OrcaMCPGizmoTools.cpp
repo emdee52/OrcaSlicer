@@ -417,6 +417,7 @@ nlohmann::json cut_gizmo_state(GLGizmoCut3D &g, GLCanvas3D *canvas)
         {"keep_upper", g.gizmo_keep_upper()},
         {"keep_lower", g.gizmo_keep_lower()},
         {"keep_as_parts", g.gizmo_keep_as_parts()},
+        {"split_disconnected", g.gizmo_split_disconnected()}, // [ORCAPORT:CUT-4]
         {"plane_normal", vec3_json(g.gizmo_plane_normal())},
         {"plane_center", vec3_json(g.gizmo_plane_center())},
         {"plane_offset", g.gizmo_plane_offset()},
@@ -1212,7 +1213,8 @@ void OrcaMCPServer::register_gizmo_tools()
         "a multi-part object; -1 = whole object), 'set_plane_normal' (align the cut plane to a "
         "normal, e.g. a face normal - the same path as the interactive 'Pick flat face' mode), "
         "'set_plane_center' (plane point), 'shift_cut' (move the plane along its normal by delta mm), "
-        "'set_mode' (0=Planar, 1=Dovetail, 2=Shape), 'set_keep' (keep_upper/keep_lower/keep_as_parts), "
+        "'set_mode' (0=Planar, 1=Dovetail, 2=Shape), 'set_keep' (keep_upper/keep_lower/keep_as_parts/"
+        "split_disconnected), " // [ORCAPORT:CUT-4]
         "'set_shape' (profile kind 0=circle, 1=square, 2=hexagon, size in mm, optional through and "
         "depth in mm; switches to Shape mode), "
         "'flip' (swap upper/lower), 'reset' (reset plane and connectors), 'apply' (perform the cut), "
@@ -1237,6 +1239,7 @@ void OrcaMCPServer::register_gizmo_tools()
                 {"keep_upper", {{"type", "boolean"}, {"description", "Keep the part above the plane, for action=set_keep."}}},
                 {"keep_lower", {{"type", "boolean"}, {"description", "Keep the part below the plane, for action=set_keep."}}},
                 {"keep_as_parts", {{"type", "boolean"}, {"description", "Keep both halves as parts of one object, for action=set_keep."}}},
+                {"split_disconnected", {{"type", "boolean"}, {"description", "Split the parts of the cut result that do not touch each other into separate parts (or separate objects when keep_as_parts is off), for action=set_keep."}}}, // [ORCAPORT:CUT-4]
                 {"shape_kind", {{"type", "integer"}, {"description", "0=circle, 1=square, 2=hexagon, for action=set_shape."}}},
                 {"shape_size", {{"type", "number"}, {"description", "Shape size in mm (diameter / side / across-flats), for action=set_shape."}}},
                 {"through", {{"type", "boolean"}, {"description", "Cut all the way through (default true); false cuts a blind pocket of 'depth' mm, for action=set_shape."}}},
@@ -1306,6 +1309,7 @@ void OrcaMCPServer::register_gizmo_tools()
                     if (need("keep_upper")) g->gizmo_set_keep_upper(params["keep_upper"].get<bool>());
                     if (need("keep_lower")) g->gizmo_set_keep_lower(params["keep_lower"].get<bool>());
                     if (need("keep_as_parts")) g->gizmo_set_keep_as_parts(params["keep_as_parts"].get<bool>());
+                    if (need("split_disconnected")) g->gizmo_set_split_disconnected(params["split_disconnected"].get<bool>()); // [ORCAPORT:CUT-4]
                     canvas->set_as_dirty();
                 } else if (action == "set_shape") {
                     if (!need("shape_kind"))

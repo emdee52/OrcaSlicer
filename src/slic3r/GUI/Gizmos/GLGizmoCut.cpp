@@ -3858,6 +3858,16 @@ void GLGizmoCut3D::render_cut_plane_input_window(CutConnectors &connectors, floa
                 m_rotate_upper = m_rotate_lower = false;
             }
         m_imgui->disabled_end();
+
+        // [ORCAPORT:CUT-4] BEGIN - toggle: split the parts of the cut result that do not touch
+        // Stays available in every mode; whether the loose shells end up as parts or as objects
+        // depends on "Cut to parts" above.
+        m_imgui->bbl_checkbox(_L("Split disconnected parts"), m_split_disconnected);
+        if (ImGui::IsItemHovered())
+            m_imgui->tooltip(_u8L("Parts of the cut result that do not touch each other become separate parts, "
+                                  "or separate objects when \"Cut to parts\" is off."),
+                             ImGui::GetFontSize() * 20.0f);
+        // [ORCAPORT:CUT-4] END
     }
 
     ImGui::Separator();
@@ -4631,13 +4641,17 @@ void GLGizmoCut3D::perform_cut(const Selection& selection)
         wxBusyCursor wait;
 
         const bool keep_painting = GUI::wxGetApp().app_config->get_bool("keep_painting");
+        // [ORCAPORT:CUT-4] BEGIN - split each kept solid into the parts that do not touch each other
+        const auto split_attribute = only_if(m_split_disconnected, ModelObjectCutAttribute::SplitDisconnectedParts);
+        // [ORCAPORT:CUT-4] END
         ModelObjectCutAttributes attributes;
         if (single_part_cut) {
             // Only the selected part is cut; the rest is carried over untouched into the same object.
             attributes = ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower |
                          ModelObjectCutAttribute::KeepAsParts |
                          only_if(keep_painting, ModelObjectCutAttribute::KeepPaint) |
-                         ModelObjectCutAttribute::InvalidateCutInfo;
+                         ModelObjectCutAttribute::InvalidateCutInfo |
+                         split_attribute; // [ORCAPORT:CUT-4]
         }
         else if (cut_with_shape) {
             // CUT-3: only keep/flip and paint apply to a shaped cut; no connectors or place-on-cut.
@@ -4646,7 +4660,8 @@ void GLGizmoCut3D::perform_cut(const Selection& selection)
                          only_if(m_keep_as_parts, ModelObjectCutAttribute::KeepAsParts) |
                          only_if(m_rotate_upper, ModelObjectCutAttribute::FlipUpper) |
                          only_if(m_rotate_lower, ModelObjectCutAttribute::FlipLower) |
-                         only_if(keep_painting, ModelObjectCutAttribute::KeepPaint);
+                         only_if(keep_painting, ModelObjectCutAttribute::KeepPaint) |
+                         split_attribute; // [ORCAPORT:CUT-4]
         }
         else {
             attributes = only_if(has_connectors ? true : m_keep_upper, ModelObjectCutAttribute::KeepUpper) |
@@ -4658,7 +4673,8 @@ void GLGizmoCut3D::perform_cut(const Selection& selection)
                          only_if(m_rotate_lower, ModelObjectCutAttribute::FlipLower) |
                          only_if(dowels_count > 0, ModelObjectCutAttribute::CreateDowels) |
                          only_if(!has_connectors && !cut_with_groove && cut_mo->cut_id.id().invalid(), ModelObjectCutAttribute::InvalidateCutInfo) |
-                         only_if(keep_painting, ModelObjectCutAttribute::KeepPaint);
+                         only_if(keep_painting, ModelObjectCutAttribute::KeepPaint) |
+                         split_attribute; // [ORCAPORT:CUT-4]
 
             // update cut_id for the cut object in respect to the attributes
             update_object_cut_id(cut_mo->cut_id, attributes, dowels_count);

@@ -16,7 +16,7 @@ using ModelObjectPtrs = std::vector<ModelObject*>;
 // A connector hole reaches this far out of the cut face, so the face is open instead of covered by a coplanar skin.
 inline constexpr double CONNECTOR_HOLE_OVERLAP = 0.05;
 
-enum class ModelObjectCutAttribute : int { KeepUpper, KeepLower, KeepAsParts, FlipUpper, FlipLower, PlaceOnCutUpper, PlaceOnCutLower, CreateDowels, InvalidateCutInfo, KeepPaint };
+enum class ModelObjectCutAttribute : int { KeepUpper, KeepLower, KeepAsParts, FlipUpper, FlipLower, PlaceOnCutUpper, PlaceOnCutLower, CreateDowels, InvalidateCutInfo, KeepPaint, SplitDisconnectedParts }; // [ORCAPORT:CUT-4] SplitDisconnectedParts
 using ModelObjectCutAttributes = enum_bitmask<ModelObjectCutAttribute>;
 ENABLE_ENUM_BITMASK_OPERATORS(ModelObjectCutAttribute);
 
@@ -103,6 +103,14 @@ class Cut {
     void post_process(ModelObject* object, ModelObjectPtrs& objects, bool keep, bool place_on_cut, bool flip);
     void post_process(ModelObject* upper_object, ModelObject* lower_object, ModelObjectPtrs& objects);
     void finalize(const ModelObjectPtrs& objects, const std::vector<std::optional<TriangleSelector::SavedPainting>>& saved_paintings);
+
+    // [ORCAPORT:CUT-4] BEGIN - split the parts of a cut result that do not touch each other
+    // A kept solid can consist of several shells that do not touch each other (an object made of
+    // disjoint solids). Split each one into its own part: parts of the one result object with
+    // KeepAsParts, separate objects appended to `objects` otherwise. Runs before finalize(), which
+    // remaps the pre-cut painting into every resulting volume, so painting follows each shell.
+    void split_disconnected(ModelObjectPtrs& objects);
+    // [ORCAPORT:CUT-4] END
 
     // Shared driver for every solid-splitting cut mode. `split_solid_volume` fills the keep-upper
     // (inside) and keep-lower (outside) objects for one model part; `ok` is set to false when the

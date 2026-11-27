@@ -335,3 +335,155 @@ TEST_CASE("Cut by contour keeps each part's filament", "[Cut]")
     std::sort(filaments.begin(), filaments.end());
     REQUIRE(filaments == std::vector<int>{ 1, 2 });
 }
+
+// [ORCAPORT:CUT-4] BEGIN - split the parts of a cut result that do not touch each other
+namespace {
+
+// One solid volume made of two cubes that do not touch: a single mesh holding two shells, which is
+// what an object made of disjoint solids is. Both cubes cross the plane z = 0, so a planar cut
+// leaves two loose shells on each side.
+ModelObject* add_two_islands(Model& model)
+{
+    TriangleMesh left = make_cube(12.5, 12.5, 25.);
+    left.translate(-18.75f, -6.25f, -12.5f);
+    TriangleMesh right = make_cube(12.5, 12.5, 25.);
+    right.translate(6.25f, -6.25f, -12.5f);
+    left.merge(right);
+
+    ModelObject* object = model.add_object();
+    object->add_volume(std::move(left));
+    object->add_instance();
+    return object;
+}
+
+// World-space bounding box of a part: the cut centers a cut volume's mesh and keeps its placement in
+// the volume transform, so the mesh box alone is not where the part is.
+BoundingBoxf3 part_world_box(const ModelVolume& part)
+{
+    const ModelObject* object   = part.get_object();
+    const ModelInstance* instance = object != nullptr && !object->instances.empty() ? object->instances.front() : nullptr;
+    const Transform3d  trafo    = instance != nullptr ? instance->get_transformation().get_matrix() : Transform3d::Identity();
+    return part.mesh().transformed_bounding_box(trafo * part.get_matrix());
+}
+
+} // namespace
+
+TEST_CASE("A cut leaves loose parts as parts of one object", "[Cut]")
+{
+    {
+        Model        model;
+        ModelObject* object = add_two_islands(model);
+
+        Cut cut(object, 0, Transform3d::Identity(),
+                ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower |
+                    ModelObjectCutAttribute::KeepAsParts);
+        const ModelObjectPtrs& objects = cut.perform_with_plane();
+
+        // Each side keeps its two shells inside one volume, which is the behaviour without the toggle.
+        REQUIRE(objects.size() == 1);
+        REQUIRE(model_parts(*objects.front()).size() == 2);
+        for (const ModelVolume* part : model_parts(*objects.front()))
+            REQUIRE(part->is_splittable());
+    }
+
+    Model        model;
+    ModelObject* object = add_two_islands(model);
+
+    Cut cut(object, 0, Transform3d::Identity(),
+            ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower |
+                ModelObjectCutAttribute::KeepAsParts | ModelObjectCutAttribute::SplitDisconnectedParts);
+    const ModelObjectPtrs& objects = cut.perform_with_plane();
+
+    REQUIRE(objects.size() == 1);
+    const std::vector<const ModelVolume*> parts = model_parts(*objects.front());
+    REQUIRE(parts.size() == 4);
+    for (const ModelVolume* part : parts)
+        REQUIRE_FALSE(part->is_splittable());
+}
+
+TEST_CASE("A cut leaves loose parts as separate objects when Cut to parts is off", "[Cut]")
+{
+    {
+        Model        model;
+        ModelObject* object = add_two_islands(model);
+
+        Cut cut(object, 0, Transform3d::Identity(),
+                ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower);
+        const ModelObjectPtrs& objects = cut.perform_with_plane();
+
+        REQUIRE(objects.size() == 2);
+        for (const ModelObject* object : objects)
+            REQUIRE(model_parts(*object).size() == 1);
+    }
+
+    Model        model;
+    ModelObject* object = add_two_islands(model);
+
+    Cut cut(object, 0, Transform3d::Identity(),
+            ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower |
+                ModelObjectCutAttribute::SplitDisconnectedParts);
+    const ModelObjectPtrs& objects = cut.perform_with_plane();
+
+    // Four loose shells, one object each, none of them left in a second part.
+    REQUIRE(objects.size() == 4);
+    size_t left_side = 0;
+    for (const ModelObject* object : objects) {
+        const std::vector<const ModelVolume*> parts = model_parts(*object);
+        REQUIRE(parts.size() == 1);
+        REQUIRE_FALSE(parts.front()->is_splittable());
+        if (part_world_box(*parts.front()).min.x() < 0.)
+            ++left_side;
+    }
+    REQUIRE(left_side == 2);
+}
+
+TEST_CASE("A solid part is not split by the toggle", "[Cut]")
+{
+    Model        model;
+    ModelObject* object = add_single_part_box(model);
+
+    Cut cut(object, 0, Transform3d::Identity(),
+            ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower |
+                ModelObjectCutAttribute::SplitDisconnectedParts);
+    const ModelObjectPtrs& objects = cut.perform_with_plane();
+
+    REQUIRE(objects.size() == 2);
+    for (const ModelObject* object : objects) {
+        REQUIRE(model_parts(*object).size() == 1);
+        REQUIRE_FALSE(model_parts(*object).front()->is_splittable());
+    }
+}
+
+TEST_CASE("A split loose part takes the modifiers that reach it", "[Cut]")
+{
+    Model        model;
+    ModelObject* object = add_two_islands(model);
+
+    // A modifier overlapping only the left island above the plane.
+    TriangleMesh modifier_mesh = make_cube(5., 5., 5.);
+    modifier_mesh.translate(-15.f, -2.5f, 3.5f);
+    object->add_volume(std::move(modifier_mesh), ModelVolumeType::NEGATIVE_VOLUME);
+
+    Cut cut(object, 0, Transform3d::Identity(),
+            ModelObjectCutAttribute::KeepUpper | ModelObjectCutAttribute::KeepLower |
+                ModelObjectCutAttribute::SplitDisconnectedParts);
+    const ModelObjectPtrs& objects = cut.perform_with_plane();
+
+    REQUIRE(objects.size() == 4);
+    size_t left_upper = 0;
+    for (const ModelObject* new_object : objects) {
+        const std::vector<const ModelVolume*> parts = model_parts(*new_object);
+        REQUIRE(parts.size() == 1);
+        // The modifier is carried, never split: an object holds the shell and at most the modifier.
+        REQUIRE(new_object->volumes.size() <= 2);
+
+        const BoundingBoxf3 box = part_world_box(*parts.front());
+        if (box.min.x() < 0. && box.min.z() >= 0.) {
+            ++left_upper;
+            // The shell the modifier reaches is the one it stays with.
+            REQUIRE(new_object->volumes.size() == 2);
+        }
+    }
+    REQUIRE(left_upper == 1);
+}
+// [ORCAPORT:CUT-4] END
