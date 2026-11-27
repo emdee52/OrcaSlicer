@@ -30,8 +30,9 @@ Root `AGENTS.md` has the workspace mission and session protocol.
   result object with "Cut to parts" and as separate objects without it. The pass runs on the cut results
   right before `finalize()`, so the painting remap follows each shell; connector plugs, dowels and the
   contour cut's internal connector-only cut are never split. `[Cut]` 21 cases green, libslic3r suite
-  1972/1972. App link and the MCP runtime check were still pending a running slicer the build could not
-  replace - do those first, then the user test.
+  1972/1972, app builds, and the MCP runtime check passed: toggle off → 1 object with 2 parts (stock),
+  on → 1 object with 4 parts, on with "Cut to parts" off → 4 objects, one per island per half.
+  `scripts/tools_schema.py` regenerated. Only the user test is left.
 - **PF-10-paint-load — the support painter keeps a volume's typed paint** (merged 2026-11-26, patch
   90, notes `notes/PF-10-paint-load.md`). `GLGizmoFdmSupports::update_from_model_object()` rebuilt
   its selectors with a cap of the legacy maximum state (`EnforcerBlockerType::BLOCKER`), so the typed

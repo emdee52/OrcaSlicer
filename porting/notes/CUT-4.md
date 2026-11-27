@@ -1,8 +1,7 @@
 # CUT-4 — split the parts of a cut result that do not touch each other
 
-Status: **implemented, libslic3r + libslic3r_gui build clean, libslic3r suite green (1972/1972)**.
-Branch `port/CUT-4` off `port/integration`. App link was blocked by a running slicer with unsaved
-work; the user test is the gate, as always.
+Status: **implemented, build clean, libslic3r suite green (1972/1972), runtime-verified over MCP**.
+Branch `port/CUT-4` off `port/integration`. The user test is the gate, as always.
 
 ## The request
 
@@ -83,8 +82,22 @@ Marker `[ORCAPORT:CUT-4]`.
     than the shell plus the modifier, and the left-upper shell is the one that keeps it.
 - Full `libslic3r_tests.exe`: **1972 cases / 115 524 assertions passed** (same suite, same result as
   before the change apart from the 4 new cases).
-- Not yet: app link (a running `orca-slicer` with unsaved work holds `OrcaSlicer.dll`), and the
-  runtime MCP check. Both after the user closes the app.
+- App link clean (`build_win.bat -s --no-configure -j 8`).
+- Runtime over MCP, app started with `ORCA_EXT_MCP=1`, one STL holding two 10x10x20 islands 28 mm
+  apart, cut at z = 10:
+  - toggle off, "Cut to parts" on → 1 object, parts `two_islands.stl_A` and `_B` (2 parts): the old
+    behaviour, unchanged.
+  - toggle on, "Cut to parts" on → 1 object, parts `_A_1`, `_A_2`, `_B_1`, `_B_2` (4 parts), each
+    half's two islands separate.
+  - toggle on, "Cut to parts" off → 4 objects, two at x 116.5..126.5 and two at x 144.5..154.5, one
+    pair z 0..10 and one 10..20: one object per island per half.
+  - `cut_gizmo status` reports `split_disconnected`; `scripts/tools_schema.py` regenerated (80
+    tools) and carries it.
+- MCP client quirk, not app code: the opencode MCP client drops an optional argument whose value is
+  explicitly `false` once the schema knows the property, so `set_keep split_disconnected:false` from
+  there leaves the toggle on. Direct JSON-RPC to `127.0.0.1:13618/mcp` shows the server applies
+  `true` and `false` correctly (`open:false → true → false` in the same session), and the app's own
+  checkbox is unaffected.
 
 ## Known limits / deliberately not done
 
