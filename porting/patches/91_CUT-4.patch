@@ -1,4 +1,4 @@
-From ce9dba466759d3d87cbea4b80650f78e7b68b80a Mon Sep 17 00:00:00 2001
+﻿From ce9dba466759d3d87cbea4b80650f78e7b68b80a Mon Sep 17 00:00:00 2001
 From: emdee52 <emdee7101@gmail.com>
 Date: Thu, 26 Nov 2026 20:28:59 -0700
 Subject: [PATCH] Cut tool: split the parts of a cut result that do not touch
