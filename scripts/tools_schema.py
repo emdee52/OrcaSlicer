@@ -186,7 +186,8 @@ FULL_TOOLS_LIST = [{'description': 'Create a new plate.',
                  "interactive 'Pick flat face' mode), 'set_plane_center' "
                  "(plane point), 'shift_cut' (move the plane along its normal "
                  "by delta mm), 'set_mode' (0=Planar, 1=Dovetail, 2=Shape), "
-                 "'set_keep' (keep_upper/keep_lower/keep_as_parts), "
+                 "'set_keep' "
+                 '(keep_upper/keep_lower/keep_as_parts/split_disconnected), '
                  "'set_shape' (profile kind 0=circle, 1=square, 2=hexagon, "
                  'size in mm, optional through and depth in mm; switches to '
                  "Shape mode), 'flip' (swap upper/lower), 'reset' (reset plane "
@@ -310,6 +311,30 @@ FULL_TOOLS_LIST = [{'description': 'Create a new plate.',
                                                                'for '
                                                                'action=set_shape.',
                                                 'type': 'number'},
+                                 'split_disconnected': {'description': 'Split '
+                                                                       'the '
+                                                                       'parts '
+                                                                       'of the '
+                                                                       'cut '
+                                                                       'result '
+                                                                       'that '
+                                                                       'do not '
+                                                                       'touch '
+                                                                       'each '
+                                                                       'other '
+                                                                       'into '
+                                                                       'separate '
+                                                                       'parts '
+                                                                       '(or '
+                                                                       'separate '
+                                                                       'objects '
+                                                                       'when '
+                                                                       'keep_as_parts '
+                                                                       'is '
+                                                                       'off), '
+                                                                       'for '
+                                                                       'action=set_keep.',
+                                                        'type': 'boolean'},
                                  'through': {'description': 'Cut all the way '
                                                             'through (default '
                                                             'true); false cuts '

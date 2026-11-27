@@ -35,6 +35,9 @@ public:
 
     // Combine with another enum_bitmask of the same type.
     constexpr enum_bitmask operator|(enum_bitmask<option_type> t) const { return enum_bitmask(m_bits | t.m_bits); }
+
+    // Clear the bit corresponding to the given option.
+    constexpr enum_bitmask without(option_type t) const { return enum_bitmask(m_bits & ~mask_value(t)); } // [ORCAPORT:CUT-4] the cut drops one attribute for its own internal cut
     
     // Set the bit corresponding to the given option.
     constexpr void operator|=(option_type t) { m_bits = enum_bitmask(m_bits | mask_value(t)); }

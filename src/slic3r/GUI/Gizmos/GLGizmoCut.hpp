@@ -132,6 +132,12 @@ class GLGizmoCut3D : public GLGizmoBase
     bool m_rotate_upper{ false };
     bool m_rotate_lower{ false };
 
+    // [ORCAPORT:CUT-4] BEGIN - split the parts of a cut result that do not touch each other
+    // A kept solid may consist of several shells that do not touch each other. Split each one into its
+    // own part: parts of the result object with "Cut to parts", separate objects without it.
+    bool m_split_disconnected{ false };
+    // [ORCAPORT:CUT-4] END
+
     // CUT-2: when the user selected a single MODEL_PART volume of a multi-part object, only that
     // part is cut and every other part is carried into the single result object untouched. Empty
     // means the whole object/instance is cut (stock behaviour). Requires KeepAsParts.
@@ -342,6 +348,10 @@ public:
     void   gizmo_set_keep_lower(bool keep) { m_keep_lower = keep; }
     bool   gizmo_keep_as_parts() const { return m_keep_as_parts; }
     void   gizmo_set_keep_as_parts(bool keep) { m_keep_as_parts = keep; }
+    // [ORCAPORT:CUT-4] BEGIN - split the parts of the cut result that do not touch each other
+    bool   gizmo_split_disconnected() const { return m_split_disconnected; }
+    void   gizmo_set_split_disconnected(bool split) { m_split_disconnected = split; }
+    // [ORCAPORT:CUT-4] END
     // CUT-2 single-part cut: -1 = whole object, otherwise a MODEL_PART volume index.
     bool   gizmo_single_part() const { return is_single_part_cut(); }
     int    gizmo_cut_volume() const { return m_cut_volume_idxs.empty() ? -1 : m_cut_volume_idxs.front(); }

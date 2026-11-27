@@ -713,6 +713,70 @@ void Cut::finalize(const ModelObjectPtrs& objects, const std::vector<std::option
 }
 
 
+// [ORCAPORT:CUT-4] BEGIN - split every kept solid into the shells that do not touch each other
+// A shell is found by shared vertex indices, so the mesh is welded first: a boolean result or a volume
+// merged from several pieces carries duplicated vertices where its pieces meet, which would read as a
+// seam.
+void Cut::split_disconnected(ModelObjectPtrs& objects)
+{
+    const bool   keep_as_parts = m_attributes.has(ModelObjectCutAttribute::KeepAsParts);
+    const size_t result_count  = objects.size();
+    for (size_t object_idx = 0; object_idx < result_count; ++object_idx) {
+        ModelObject* object = objects[object_idx];
+        if (object == nullptr)
+            continue;
+
+        // Shells of the kept solids. The first shell of a solid stays in this object, the others
+        // become objects of their own below unless the cut keeps everything as parts.
+        std::vector<ModelVolume*> loose_shells;
+        for (size_t vol_idx = 0; vol_idx < object->volumes.size(); ++vol_idx) {
+            ModelVolume* volume = object->volumes[vol_idx];
+            if (!volume->is_model_part() || volume->is_cut_connector())
+                continue;
+            TriangleMesh welded = volume->mesh();
+            its_merge_vertices(welded.its);
+            if (!welded.is_splittable())
+                continue;
+            volume->set_mesh(std::move(welded));
+            // ModelVolume::split() replaces the volume by its first shell and inserts the rest right
+            // after it. It leaves painting alone (remap_paint=false), as finalize() remaps the
+            // pre-cut painting into every resulting volume.
+            const size_t shell_count = volume->split(1, false);
+            for (size_t shell_idx = 1; shell_idx < shell_count; ++shell_idx)
+                loose_shells.push_back(object->volumes[vol_idx + shell_idx]);
+            vol_idx += shell_count - 1;
+        }
+        if (keep_as_parts || loose_shells.empty())
+            continue;
+
+        // One object per shell. The clone carries the result object's config, instances, materials
+        // and cut id, and the shell keeps its own transform, so nothing moves. A modifier or
+        // connector hole goes with every shell its bounding box reaches - the same rule the
+        // modifiers left behind by the cut are pruned by.
+        const ModelInstance* instance        = m_instance >= 0 && m_instance < int(object->instances.size()) ? object->instances[m_instance] : nullptr;
+        const Transform3d    instance_matrix = instance != nullptr ? instance->get_transformation().get_matrix() : Transform3d::Identity();
+        for (ModelVolume* shell : loose_shells) {
+            ModelObject* new_object = nullptr;
+            object->clone_for_cut(&new_object);
+            new_object->name = shell->name;
+            new_object->add_volume(*shell);
+
+            const BoundingBoxf3 shell_bb = shell->mesh().transformed_bounding_box(instance_matrix * shell->get_matrix());
+            for (const ModelVolume* volume : object->volumes)
+                if (!volume->is_model_part() &&
+                    volume->mesh().transformed_bounding_box(instance_matrix * volume->get_matrix()).intersects(shell_bb))
+                    new_object->add_volume(*volume);
+            objects.push_back(new_object);
+
+            const auto shell_it = std::find(object->volumes.begin(), object->volumes.end(), shell);
+            if (shell_it != object->volumes.end())
+                object->delete_volume(size_t(shell_it - object->volumes.begin()));
+        }
+    }
+}
+// [ORCAPORT:CUT-4] END
+
+
 const ModelObjectPtrs& Cut::perform_split(
     const std::function<void(const ModelVolume*, const Transform3d& instance_matrix, ModelObject* upper, ModelObject* lower, bool& ok)>& split_solid_volume)
 {
@@ -827,6 +891,11 @@ const ModelObjectPtrs& Cut::perform_split(
             }
         }
     }
+
+    // [ORCAPORT:CUT-4] BEGIN - split each kept solid into the shells that do not touch each other
+    if (m_attributes.has(ModelObjectCutAttribute::SplitDisconnectedParts))
+        split_disconnected(cut_object_ptrs);
+    // [ORCAPORT:CUT-4] END
 
     finalize(cut_object_ptrs, saved_paintings);
 
@@ -1025,6 +1094,11 @@ const ModelObjectPtrs& Cut::perform_by_contour(const ModelObject* src_object, st
         // Now merge all model parts together:
         merge_solid_parts_inside_object(cut_object_ptrs);
 
+        // [ORCAPORT:CUT-4] BEGIN - split each kept solid into the shells that do not touch each other
+        if (m_attributes.has(ModelObjectCutAttribute::SplitDisconnectedParts))
+            split_disconnected(cut_object_ptrs);
+        // [ORCAPORT:CUT-4] END
+
         // replace initial objects in model with cut object 
         finalize(cut_object_ptrs, saved_paintings);
     }
@@ -1038,7 +1112,9 @@ const ModelObjectPtrs& Cut::perform_by_contour(const ModelObject* src_object, st
         volumes.erase(volumes.begin(), volumes.begin() + cut_parts_cnt);
 
         // Perform cut just to get connectors
-        Cut cut(cut_mo, m_instance, m_cut_matrix, m_attributes);
+        // [ORCAPORT:CUT-4] BEGIN - the internal connector-only cut must not split its solids
+        Cut cut(cut_mo, m_instance, m_cut_matrix, m_attributes.without(ModelObjectCutAttribute::SplitDisconnectedParts));
+        // [ORCAPORT:CUT-4] END
         const ModelObjectPtrs& cut_connectors_obj = cut.perform_with_plane();
         assert(dowels_count > 0 ? cut_connectors_obj.size() >= 3 : cut_connectors_obj.size() == 2);
 
@@ -1055,6 +1131,11 @@ const ModelObjectPtrs& Cut::perform_by_contour(const ModelObject* src_object, st
 
         // Now merge all model parts together:
         merge_solid_parts_inside_object(cut_object_ptrs);
+
+        // [ORCAPORT:CUT-4] BEGIN - split each kept solid into the shells that do not touch each other
+        if (m_attributes.has(ModelObjectCutAttribute::SplitDisconnectedParts))
+            split_disconnected(cut_object_ptrs);
+        // [ORCAPORT:CUT-4] END
 
         // replace initial objects in model with cut object
         finalize(cut_object_ptrs, saved_paintings);
@@ -1256,6 +1337,8 @@ const ModelObjectPtrs& Cut::perform_with_groove(const Groove&       groove,
 
         // add lower object to the cut_object_ptrs just to correct delete it from the Model destructor and avoid memory leaks
         cut_object_ptrs.push_back(lower);
+        // [ORCAPORT:CUT-4] this parts variant is not reachable from the gizmo (a groove cut is never kept as
+        // parts) and its list holds the leftovers above, so split_disconnected() stays off here.
     }
     else {
         // add modifiers if object has any
@@ -1273,6 +1356,11 @@ const ModelObjectPtrs& Cut::perform_with_groove(const Groove&       groove,
 
         // Now merge all model parts together:
         merge_solid_parts_inside_object(cut_object_ptrs);
+
+        // [ORCAPORT:CUT-4] BEGIN - split each kept solid into the shells that do not touch each other
+        if (m_attributes.has(ModelObjectCutAttribute::SplitDisconnectedParts))
+            split_disconnected(cut_object_ptrs);
+        // [ORCAPORT:CUT-4] END
     }
 
     finalize(cut_object_ptrs, saved_paintings);
