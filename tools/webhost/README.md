@@ -52,7 +52,8 @@ The browser never sees the app's MCP token. The webhost holds it and injects it.
   camera buttons (`view_set`).
 - Settings: Orca's sidebar shape - preset combos and filament chips, page tabs, group
   headers, hover tooltips, search, Simple/Advanced/Expert, save/delete - generated from
-  `settings_list` metadata and written with `settings_set`.
+  `settings_list` metadata and written with `settings_set`. Drag the divider to resize the
+  panel (arrow keys when focused, double-click to reset).
 
 Not yet: 3D manipulation, gizmos, painting, per-object overrides, preview of sliced
 toolpaths (the gcode download is the preview for now), multiple users.

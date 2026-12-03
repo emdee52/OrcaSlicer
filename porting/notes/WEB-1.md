@@ -324,6 +324,17 @@ app runs in another language, so those lookups miss and the icon is simply absen
   ships as no file), so no broken image reaches the page; `assetIcon` also removes itself on a load
   error.
 
+### P2i - resizable settings panel (2026-12-03)
+
+A splitter column sits between the settings pane and the view (`#split`, `role="separator"`).
+Drag it to set the width; arrow keys move it by 20 px when focused; double-click returns to 470.
+The width is one CSS variable (`--side` on `main`, default 470px) so the grid stays declarative and
+the `< 900px` media query still collapses to one column with the splitter hidden. Clamped to
+280 px minimum and `innerWidth - 430` so the view cannot be squeezed away; the value is kept in
+`localStorage` (`orcaweb.side`) and restored on load. Verified: drag 470 -> 600 (grid
+`600px 5px 1190px 250px`), reload restores 600, double-click gives 470, ArrowLeft 450.
+
+
 
 
 
