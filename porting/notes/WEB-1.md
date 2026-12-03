@@ -309,6 +309,22 @@ Maintenance: re-run the generator after an upstream merge that adds or renames g
 entry renders the row without an icon rather than breaking. `where` titles are translated when the
 app runs in another language, so those lookups miss and the icon is simply absent.
 
+### P2h - the preset sections and per-extruder markers use the app's assets too
+
+- Printer / Filament / Process headers show `printer.svg`, `filament.svg`, `process.svg` (the same
+  names the sidebar passes to `ScalableButton` in `Plater.cpp:2858`, `:3318` and
+  `ParamsPanel.cpp:281`), and every pencil is `edit.svg` (`Field.cpp:2338` uses the same name).
+- The per-extruder marker is the app's `multi_extruder.svg` (the legend icon of
+  `Tab.cpp:600`), not a drawn glyph; the per-nozzle marker keeps its own shape so the two remain
+  distinguishable.
+- `/icons/<name>.svg` now serves any name in `resources/images`, not just `param_*`/
+  `custom-gcode_*`; the name is still `[A-Za-z0-9_-]+` with no separators, so it cannot escape the
+  folder (verified `/icons/../webhost.py` 404).
+- The generator now drops an icon whose SVG is missing (`advanced` is referenced by some groups but
+  ships as no file), so no broken image reaches the page; `assetIcon` also removes itself on a load
+  error.
+
+
 
 
 
