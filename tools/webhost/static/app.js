@@ -153,10 +153,44 @@ async function loadObjects() {
         el("span", { text: size + " mm" }),
       ]));
     }
+    const bed = await plateBedRow(plate.index);
+    if (bed) box.append(bed);
     root.append(box);
   }
   if (!count) root.append(el("div", { class: "muted", text: "No objects. Import a model." }));
   $("#slice").disabled = count === 0;
+}
+
+/* The plate's own bed type, as the Plate Settings dialog sets it. */
+async function plateBedRow(index) {
+  let info;
+  try {
+    info = await rpc("plate_get_settings", { plate: index, include_meta: true });
+  } catch {
+    return null;
+  }
+  const bed = (info.items || []).find((i) => i.key === "curr_bed_type");
+  if (!bed) return null;
+  const meta = bed.meta || {};
+  const sel = el("select", { class: "pselect" });
+  const values = meta.values || [], labels = meta.labels || [];
+  values.forEach((v, i) => sel.append(el("option", { value: v, text: labels[i] || v })));
+  sel.value = bed.effective || bed.value || values[0];
+  sel.title = "Plate type (this plate)";
+  sel.addEventListener("change", async () => {
+    try {
+      await call("plate_set_settings", { plate: index, values: { curr_bed_type: sel.value } });
+      status("plate type: " + sel.value);
+      await loadObjects();
+    } catch (e) {
+      status(e.message, true);
+    }
+  });
+  return el("div", { class: "prow bedrow" }, [
+    el("span", { class: "plab", text: "Plate type" }),
+    sel,
+    el("span"),
+  ]);
 }
 
 async function importFile(file) {
@@ -317,21 +351,38 @@ function renderPresets() {
   S.filaments.forEach((f, i) => {
     const slot = f.filament_slot || i + 1;
     const active = S.target.type === "filament" && S.target.slot === slot;
-    const sel = presetSelect(filamentChoices(slot), selFilaments[slot - 1]);
-    sel.addEventListener("change", () => changePreset("filament", sel.value, slot));
-    rows.append(el("div", { class: "filrow" + (active ? " on" : "") }, [
-      el("button", {
-        class: "chip" + (active ? " on" : ""),
-        style: "background:" + (f.colour || "#666"),
-        title: (f.mixed ? "Mixed filament" : (f.preset || "filament " + slot)),
-        text: String(slot),
-        onclick: () => setTarget("filament", slot),
-      }),
-      sel,
-      el("button", { class: "pens", text: "✎", title: "Show this filament's settings", onclick: () => setTarget("filament", slot) }),
-    ]));
+    const chip = el("button", {
+      class: "chip" + (active ? " on" : ""),
+      style: "background:" + (f.colour || "#666"),
+      title: (f.mixed ? "Mixed filament" : (f.preset || "filament " + slot)),
+      text: String(slot),
+      onclick: () => setTarget("filament", slot),
+    });
+    let mid, act;
+    if (f.mixed) {
+      const comps = (f.components || []).filter((c) => c > 0);
+      mid = el("div", { class: "filname" + (f.broken ? " broken" : "") }, [
+        el("span", { text: "Mixed " + comps.join(" + ") }),
+        el("small", { text: (f.ratios || []).join(" / ") + " %" + (f.broken ? " · broken" : "") }),
+      ]);
+      act = el("div", { class: "fact" }, [
+        el("button", { class: "pens", text: "✎", title: "Edit the mix", onclick: () => openMix(slot) }),
+        el("button", { class: "pens", text: "×", title: "Delete the mix", onclick: () => deleteMixed(slot) }),
+      ]);
+    } else {
+      const sel = presetSelect(filamentChoices(slot), selFilaments[slot - 1]);
+      sel.addEventListener("change", () => changePreset("filament", sel.value, slot));
+      mid = sel;
+      act = el("div", { class: "fact" }, [
+        el("button", { class: "pens", text: "✎", title: "Show this filament's settings", onclick: () => setTarget("filament", slot) }),
+      ]);
+    }
+    rows.append(el("div", { class: "filrow" + (active ? " on" : "") }, [chip, mid, act]));
   });
   root.append(rows);
+  root.append(el("div", { class: "row" }, [
+    el("button", { class: "widebtn", text: "Add Mixed Filament", onclick: () => openMix(null) }),
+  ]));
 
   const procSel = presetSelect(S.presets.process, selProcess);
   procSel.addEventListener("change", () => changePreset("process", procSel.value));
@@ -377,6 +428,90 @@ async function afterFilamentChange() {
   await boot(false);
   await loadPresetData();
   await loadTarget(true);
+}
+
+/* ---------- mixed filaments ---------- */
+
+let mixSlot = null;
+
+function physicalSlots() {
+  return S.filaments.filter((f) => !f.mixed).map((f) => f.filament_slot);
+}
+
+function mixRow(values) {
+  const [slot, pct] = values;
+  const row = el("div", { class: "mixrow" });
+  const sel = el("select");
+  for (const s of physicalSlots()) {
+    const f = S.filaments.find((x) => x.filament_slot === s);
+    sel.append(el("option", { value: String(s), text: s + " · " + (f?.preset || f?.type || "") }));
+  }
+  sel.value = String(slot);
+  const num = el("input", { type: "number", min: "0", max: "100", step: "1", value: String(pct) });
+  const del = el("button", { class: "pens", text: "×", title: "Remove this component", onclick: () => { row.remove(); updateMixSum(); } });
+  row.append(sel, num, del);
+  row.addEventListener("input", updateMixSum);
+  return row;
+}
+
+function openMix(slot) {
+  mixSlot = slot ?? null;
+  const f = slot ? S.filaments.find((x) => x.filament_slot === slot) : null;
+  let comps = (f?.components || []).filter((c) => c > 0);
+  let ratios = f?.ratios || [];
+  const phys = physicalSlots();
+  if (phys.length < 2) {
+    status("a mix needs two physical filaments", true);
+    return;
+  }
+  if (comps.length < 2) {
+    comps = [phys[0], phys[1]];
+    ratios = [50, 50];
+  }
+  const box = $("#mixrows");
+  box.replaceChildren();
+  comps.forEach((c, i) => box.append(mixRow([c, ratios[i] ?? 0])));
+  $("#mixTitle").textContent = slot ? "Edit mixed filament " + slot : "Add mixed filament";
+  $("#mixok").textContent = slot ? "Save" : "Add";
+  updateMixSum();
+  $("#mixdlg").hidden = false;
+}
+
+function readMix() {
+  return [...document.querySelectorAll("#mixrows .mixrow")].map((r) => [
+    Number(r.querySelector("select").value),
+    Number(r.querySelector("input").value),
+  ]);
+}
+
+function updateMixSum() {
+  const vals = readMix();
+  const sum = vals.reduce((a, [, p]) => a + (Number.isFinite(p) ? p : 0), 0);
+  const slots = vals.map(([s]) => s);
+  const dup = new Set(slots).size !== slots.length;
+  $("#mixsum").textContent = "total " + sum + "%"
+    + (sum !== 100 ? " (needs 100)" : "") + (dup ? " · a slot repeats" : "");
+  $("#mixok").disabled = vals.length < 2 || sum !== 100 || dup;
+}
+
+async function submitMix() {
+  const vals = readMix();
+  const components = vals.map(([s]) => s);
+  const ratios = vals.map(([, p]) => p);
+  const r = mixSlot
+    ? await call("filament_edit_mixed", { filament_slot: mixSlot, components, ratios })
+    : await call("filament_add_mixed", { components, ratios });
+  if (r && r.status === "blocked_by_dialog") return;
+  $("#mixdlg").hidden = true;
+  await afterFilamentChange();
+  status(mixSlot ? "mix updated" : "mixed filament added");
+}
+
+async function deleteMixed(slot) {
+  if (!confirm("Delete filament slot " + slot + "?")) return;
+  const r = await call("filament_delete", { filament_slot: slot });
+  if (r && r.status === "blocked_by_dialog") return;
+  await afterFilamentChange();
 }
 
 function bestMatch(list, name) {
@@ -739,5 +874,13 @@ $("#savecancel").addEventListener("click", () => { $("#savedlg").hidden = true; 
 $("#saveok").addEventListener("click", () => doSavePreset());
 $("#savename").addEventListener("keydown", (e) => { if (e.key === "Enter") doSavePreset(); });
 $("#predel").addEventListener("click", () => deletePreset());
+$("#mixaddrow").addEventListener("click", () => {
+  const used = readMix().map(([s]) => s);
+  const next = physicalSlots().find((s) => !used.includes(s)) ?? physicalSlots()[0];
+  $("#mixrows").append(mixRow([next, 0]));
+  updateMixSum();
+});
+$("#mixok").addEventListener("click", () => submitMix().catch((e) => status(e.message, true)));
+$("#mixcancel").addEventListener("click", () => { $("#mixdlg").hidden = true; });
 
 boot(true);

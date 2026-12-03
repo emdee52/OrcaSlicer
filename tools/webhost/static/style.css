@@ -78,7 +78,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .fspace { flex: 1; }
 .mini { padding: 0 7px; font-size: 12px; line-height: 17px; }
 .filrows { display: flex; flex-direction: column; gap: 3px; }
-.filrow { display: grid; grid-template-columns: 24px minmax(0, 1fr) 20px; gap: 6px; align-items: center;
+.filrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 6px; align-items: center;
   border-radius: 4px; padding: 1px 2px; }
 .filrow.on { background: #2a2a2b; }
 .filrow.on .pselect { border-color: var(--accent); }
@@ -142,3 +142,13 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   main { grid-template-columns: 1fr; }
   .pane { max-height: 45vh; }
 }
+
+.filname { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.filname span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.filname small { color: var(--muted); font-size: 11px; }
+.filname.broken span { color: var(--warn); }
+.fact { display: flex; gap: 2px; }
+.widebtn { width: 100%; }
+.mixrow { display: grid; grid-template-columns: minmax(0, 1fr) 70px 20px; gap: 6px; align-items: center; margin-bottom: 4px; }
+.mixrow select, .mixrow input { background: #1b1b1b; color: var(--fg); border: 1px solid var(--line); border-radius: 3px; padding: 3px 6px; font: inherit; min-width: 0; }
+.bedrow { margin-top: 6px; }
