@@ -373,6 +373,15 @@ pages:
 "Notes" lands last because its optgroup uses the `"note"` icon with a third argument, which the
 page-order regex does not read; its position is already the right one.
 
+### P2m - one focus ring, on the field (2026-12-03)
+
+The input kept the browser's default focus outline inside the unit field, so focus drew a white ring
+straight across the number and the unit, on top of the wrapper's teal border. `.sin input` and
+`.sin select` now set `outline: none`: a unit field shows the accent border on `.field`
+(`:focus-within`), a bare control (wide string, select) shows it on its own border. Verified:
+focused `layer_height` has `outline: none`, its `.field` border `rgb(16,163,127)`.
+
+
 
 
 
