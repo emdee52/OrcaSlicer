@@ -257,6 +257,24 @@ pane only treated `bool` (scalar) as a checkbox, so every per-extruder boolean w
 - Filament vectors are indexed the same way: `filament_wipe` has 2 entries (Standard/High Flow)
   with `active = [1,1,1,1]`, so every extruder edits the High Flow entry the filament uses.
 
+## P2e - plate type and mixed filaments (2026-12-03)
+
+- **Plate type**: each plate card in the Objects pane carries the plate's bed type, read from
+  `plate_get_settings {plate, include_meta}` (`curr_bed_type`, `meta.values` + `meta.labels`,
+  selected from `effective` because `value` is null while the plate follows the global), written
+  with `plate_set_settings {plate, values: {curr_bed_type}}`. Verified: "Cool Plate" written and
+  read back, then "Textured Cool Plate" restored.
+- **Mixed filaments**: `filament_list` rows with `mixed: true` get their own row - blended colour
+  chip, "Mixed 1 + 2" with the ratios, a `broken` marker - instead of a preset combo. The pencil
+  opens a component dialog (slot select per component, whole percentages, `+ component`, total must
+  be 100 and slots must not repeat) that calls `filament_add_mixed` or `filament_edit_mixed`; the
+  `x` calls `filament_delete` on the slot. "Add Mixed Filament" sits under the list, where the app
+  puts it. Verified end to end: added slot 5 as 1+2 at 50/50 (colour `#F46932`), edited to 60/40
+  (colour `#F35B2F`), deleted, `filament_list` back to four physical slots.
+- The dialog covers 2..n components, so a mix the app would refuse (one slot repeated, or a sum
+  other than 100) cannot be submitted: Add stays disabled with the reason next to the total.
+
+
 
 
 
