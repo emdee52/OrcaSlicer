@@ -30,8 +30,11 @@ STATIC = HERE / "static"
 DEFAULT_DATADIR = Path(os.environ.get("APPDATA") or Path.home()) / "OrcaSlicer"
 
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-        ".css": "text/css; charset=utf-8", ".png": "image/png", ".gcode": "text/plain; charset=utf-8",
+        ".css": "text/css; charset=utf-8", ".json": "application/json",
+        ".png": "image/png", ".gcode": "text/plain; charset=utf-8",
         ".3mf": "application/octet-stream", ".stl": "model/stl", ".obj": "text/plain; charset=utf-8"}
+
+ICON_NAME = re.compile(r"^(param_|custom-gcode_)[A-Za-z0-9_-]+$")
 
 SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
 
@@ -46,6 +49,8 @@ class Config:
         self.uploads = self.work / "uploads"
         self.exports = self.work / "exports"
         self.max_upload = args.max_upload_mb * 1024 * 1024
+        self.resources = Path(args.resources).expanduser() if args.resources \
+            else Path(__file__).resolve().parents[2] / "resources"
         self.allow = [ipaddress.ip_network(c.strip(), strict=False)
                       for c in (args.allow or "").split(",") if c.strip()]
         for d in (self.uploads, self.exports):
@@ -194,6 +199,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._file(path[len("/api/file/"):])
         if path == "/api/info":
             return self._info()
+        if path == "/group_icons.json":
+            return self._static("group_icons.json")
+        if path.startswith("/icons/"):
+            return self._icon(path[len("/icons/"):])
         if path in ("/app.js", "/style.css"):
             return self._static(path.lstrip("/"))
         return self._json(404, {"error": "not found"})
@@ -224,6 +233,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def _login_page(self):
         self._send(200, (STATIC / "login.html").read_bytes(), MIME[".html"])
+
+    def _icon(self, name):
+        """An SVG from the app's own resources/images, by the name Tab.cpp gives it."""
+        if not name.endswith(".svg") or not ICON_NAME.match(name[:-4]):
+            return self._json(404, {"error": "no such icon"})
+        f = (self.cfg.resources / "images" / name).resolve()
+        if (self.cfg.resources / "images") not in f.parents or not f.is_file():
+            return self._json(404, {"error": "no such icon"})
+        self.send_response(200)
+        self.send_header("Content-Type", "image/svg+xml")
+        self.send_header("Content-Length", str(f.stat().st_size))
+        self.send_header("Cache-Control", "max-age=86400")
+        self.end_headers()
+        self.wfile.write(f.read_bytes())
 
     def _login(self):
         if not self.cfg.allowed(self.client_address[0]):
@@ -319,6 +342,7 @@ def main(argv=None):
     p.add_argument("--token", default="", help="access token; default: generated in <work>/token")
     p.add_argument("--datadir", default="", help="OrcaSlicer data folder (default: %%APPDATA%%/OrcaSlicer)")
     p.add_argument("--work", default="", help="uploads, exports and the token (default: <datadir>/webhost)")
+    p.add_argument("--resources", default="", help="OrcaSlicer resources folder (default: the checkout's resources)")
     p.add_argument("--max-upload-mb", type=int, default=512)
     args = p.parse_args(argv)
 

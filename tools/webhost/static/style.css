@@ -109,6 +109,9 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .group i { display: block; width: 3px; height: 14px; background: var(--accent); border-radius: 1px; }
 .group em { font-style: normal; font-weight: 400; color: #6f6f6f; text-transform: none;
   letter-spacing: 0; margin-left: auto; font-size: 10px; }
+.gico { width: 14px; height: 14px; margin-right: 5px; opacity: .95; flex: 0 0 auto; vertical-align: -2px; }
+.group .gico { width: 16px; height: 16px; margin-right: 6px; }
+.tabs img.gico { width: 13px; height: 13px; margin-right: 4px; }
 .srow { display: grid; grid-template-columns: minmax(0, 1fr) 118px; gap: 10px; align-items: center;
   padding: 4px 0; border-bottom: 1px solid #2c2c2c; }
 .srow.wide { grid-template-columns: minmax(0, 1fr); gap: 3px; }

@@ -57,6 +57,7 @@ const S = {
   search: "",
   presets: { printer: [], process: [], filament: [] },
   filaments: [],
+  icons: { pages: {}, groups: {}, bare: {} },
   extruder: 0,
   extruders: 1,
   extruderLabels: [],
@@ -118,6 +119,7 @@ function showDialog(dialogs, job) {
 
 async function boot(full = true) {
   try {
+    if (!S.iconsLoaded) await loadIcons();
     S.app = await rpc("app_state", {});
     $("#version").textContent = S.app.version ? "v" + S.app.version : "";
     status(S.app.ready ? "ready" : "starting…");
@@ -137,6 +139,21 @@ async function boot(full = true) {
 }
 
 /* ---------- objects ---------- */
+
+/* Group and page icons, generated from Tab.cpp by tools/webhost/gen_group_icons.py. */
+async function loadIcons() {
+  try {
+    S.icons = await (await fetch("/group_icons.json")).json();
+    S.iconsLoaded = true;
+  } catch {
+    S.icons = { pages: {}, groups: {}, bare: {} };
+  }
+}
+
+function groupIcon(page, group) {
+  const g = S.icons.groups || {}, b = S.icons.bare || {};
+  return g[page + " > " + group] || b[group] || null;
+}
 
 async function loadObjects() {
   const list = await rpc("object_list", { detail: true });
@@ -837,11 +854,15 @@ function renderTabs(entry) {
   const root = $("#tabs");
   root.replaceChildren();
   for (const page of entry.pages) {
+    const ico = (S.icons.pages || {})[page];
+    const kids = [];
+    if (ico) kids.push(el("img", { class: "gico", src: "/icons/" + ico + ".svg", alt: "" }));
+    kids.push(el("span", { text: page }));
     root.append(el("button", {
       class: page === S.page && !S.search ? "on" : "",
-      text: page,
+      title: page,
       onclick: () => { S.page = page; S.search = ""; $("#search").value = ""; renderTabs(entry); renderRows(); },
-    }));
+    }, kids));
   }
 }
 
@@ -893,7 +914,11 @@ function renderRows() {
     groups.get(label).push(it);
   }
   for (const [label, rows] of groups) {
-    root.append(el("div", { class: "group" }, [el("i"), el("span", { text: label })]));
+    const ico = groupIcon(rows[0]._page, rows[0]._group);
+    const kids = [el("i")];
+    if (ico) kids.push(el("img", { class: "gico", src: "/icons/" + ico + ".svg", alt: "" }));
+    kids.push(el("span", { text: label }));
+    root.append(el("div", { class: "group" }, kids));
     for (const it of rows) root.append(settingRow(it, entry));
   }
 }
