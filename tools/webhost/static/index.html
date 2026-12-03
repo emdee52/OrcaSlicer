@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrcaSlicer - web</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <strong>OrcaSlicer</strong>
+  <span id="version" class="muted"></span>
+  <span id="status" class="muted">connecting…</span>
+  <button id="refresh" class="ghost">Refresh</button>
+</header>
+
+<main>
+  <section id="objects" class="pane">
+    <h2>Objects</h2>
+    <div class="row">
+      <label class="file">Import
+        <input id="file" type="file" accept=".stl,.3mf,.step,.stp,.obj,.amf,.svg">
+      </label>
+      <button id="slice">Slice</button>
+    </div>
+    <div id="plates" class="list"></div>
+    <div id="stats" class="stats"></div>
+    <div class="row">
+      <button id="export" disabled>Export G-code</button>
+      <a id="download" class="button" hidden>Download</a>
+    </div>
+  </section>
+
+  <section id="view" class="pane grow">
+    <h2>View</h2>
+    <div class="row">
+      <button data-cam="iso">ISO</button>
+      <button data-cam="top">Top</button>
+      <button data-cam="front">Front</button>
+      <button data-cam="fit_objects">Fit</button>
+      <button id="shot">Refresh view</button>
+    </div>
+    <div id="shotwrap"><img id="preview" alt=""></div>
+  </section>
+
+  <section id="settings" class="pane wide">
+    <h2>Settings</h2>
+    <div class="row" id="types">
+      <button data-type="process" class="on">Process</button>
+      <button data-type="printer">Printer</button>
+      <button data-type="filament">Filament 1</button>
+    </div>
+    <div class="row"><select id="page"></select></div>
+    <div id="rows" class="rows"></div>
+  </section>
+</main>
+
+<div id="dialog" class="dialog" hidden>
+  <div id="dialogText"></div>
+  <div id="dialogButtons" class="row"></div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
