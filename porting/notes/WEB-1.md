@@ -343,6 +343,16 @@ keep 118px, the row's control column is `auto` so the unit sits right after the 
 rule covers `[type=number]` (spinners hidden). Measured after: input 90px (was 169.6), `mm/s or %`
 inside the row, `#settings` scrollWidth == clientWidth (no horizontal overflow).
 
+### P2k - the unit lives inside the field (2026-12-03)
+
+The value box is one bordered element holding the number and its unit, value left-aligned and unit
+right-aligned inside, as `Field` draws it. `.field` is 110px fixed, the input flexes with
+`min-width: 0` and no fixed width, the unit `flex: 0 0 auto`. Two wrong turns recorded for the next
+one: a `width: 100%` input inside an auto-width flex box inflates the whole field to the input's
+default (~180px), and without `min-width: 0` the unit gets clipped. Measured after: field 110,
+input 84, `mm/s or %` 54px visible, no overflow.
+
+
 
 
 
