@@ -222,5 +222,23 @@ marking `meta.mode` on rows.
   combo, pencil, plus the `+` and `-` buttons in the section header (`filament_add`,
   `filament_delete` of the last slot). Adding and deleting worked against the app (4 -> 3 -> 4).
 
+## P2c - markers and filament page order (2026-12-03)
+
+- **Per-extruder marker**: a row whose value holds one entry per extruder (a comma vector) gets
+  a small extruder glyph next to its label, tooltip naming the T strip. The app's own icon
+  (`multi_extruder`, `OG_CustomCtrl.cpp:849`) marks *variant* options, and its field binds
+  `inner_wall_speed[0]` regardless of the strip selection - measured by switching T1..T4 with
+  `widget_click` and reading the widget each time. So the web pane marks the per-extruder case
+  itself instead of copying an icon the app does not draw there.
+- **Per-nozzle marker and filament variants**: the keys the app can configure per nozzle volume
+  type are `PrintConfig.cpp`'s `filament_options_with_variant` set; rows for those carry the
+  nozzle glyph with the tooltip the app's legend uses. A filament variant *switch* (the app's
+  `m_variant_combo`) is not wired: MCP does not expose the variant index a field binds to, and
+  guessing it would write another nozzle's value.
+- **Filament page order** now follows `Tab.cpp`'s `add_options_page` calls: Filament, Cooling,
+  Advanced, Multimaterial, Dependencies, Notes, Setting Overrides, then any unknown page.
+- Single-string settings (gcode fields) take the whole row, as the app's multiline fields do.
+
+
 
 
