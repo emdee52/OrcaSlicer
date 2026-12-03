@@ -16,9 +16,41 @@ const el = (tag, props = {}, kids = []) => {
   return n;
 };
 
+/* Page order as the app's tabs list them (Tab.cpp: add_options_page order). */
+const PAGE_ORDER = {
+  process: ["Quality", "Strength", "Speed", "Support", "Multimaterial", "Others"],
+  filament: ["Filament", "Cooling", "Advanced", "Multimaterial", "Dependencies", "Notes", "Setting Overrides"],
+  printer: ["Basic information"],
+};
+
+/* Keys the app can configure per nozzle volume type (PrintConfig.cpp: filament_options_with_variant). */
+const FILAMENT_VARIANT = new Set([
+  "filament_flow_ratio", "filament_max_volumetric_speed", "filament_max_external_volumetric_speed",
+  "filament_ramming_volumetric_speed", "filament_pre_cooling_temperature", "filament_ramming_travel_time",
+  "filament_ramming_volumetric_speed_nc", "filament_pre_cooling_temperature_nc", "filament_ramming_travel_time_nc",
+  "filament_retract_length_nc", "filament_preheat_temperature_delta", "filament_extruder_variant",
+  "filament_retraction_length", "filament_z_hop", "filament_z_hop_types", "filament_retract_lift_above",
+  "filament_retract_lift_below", "filament_retract_lift_enforce", "filament_retract_restart_extra",
+  "filament_retract_length_toolchange", "filament_retract_restart_extra_toolchange", "filament_retraction_speed",
+  "filament_deretraction_speed", "filament_retraction_minimum_travel", "filament_retract_when_changing_layer",
+  "filament_wipe", "filament_wipe_distance", "filament_retract_before_wipe", "filament_retract_after_wipe",
+  "filament_long_retractions_when_cut", "filament_retraction_distances_when_cut", "long_retractions_when_ec",
+  "retraction_distances_when_ec", "nozzle_temperature_initial_layer", "nozzle_temperature",
+  "filament_flush_volumetric_speed", "filament_flush_temp", "filament_cooling_before_tower",
+  "volumetric_speed_coefficients", "filament_adaptive_volumetric_speed", "filament_ironing_flow",
+  "filament_ironing_spacing", "filament_ironing_inset", "filament_ironing_speed", "enable_pressure_advance",
+  "pressure_advance", "adaptive_pressure_advance", "adaptive_pressure_advance_model",
+  "adaptive_pressure_advance_overhangs", "adaptive_pressure_advance_bridges", "fan_min_speed", "fan_max_speed",
+  "additional_cooling_fan_speed", "filament_minimal_purge_on_wipe_tower", "filament_multitool_ramming",
+  "filament_multitool_ramming_volume", "filament_multitool_ramming_flow", "nozzle_temperature_range_low",
+  "nozzle_temperature_range_high", "activate_air_filtration", "activate_air_filtration_during_print",
+  "activate_air_filtration_on_completion", "during_print_exhaust_fan_speed", "complete_print_exhaust_fan_speed",
+]);
+
+const icon = (kind, title) => el("span", { class: "ico " + kind, title });
+
 const S = {
-  app: null,
-  target: { type: "process", slot: 1 },
+  app: null,  target: { type: "process", slot: 1 },
   cache: {},          // "process" | "printer" | "filament:1" -> {items, pages, saved}
   page: null,
   mode: "expert",
@@ -466,10 +498,10 @@ async function loadTarget(resetPage) {
       if (!pages.includes(it._page)) pages.push(it._page);
     }
     // Orca's tab order first, anything else after it.
-    const ORDER = ["Quality", "Strength", "Speed", "Support", "Multimaterial", "Others"];
+    const ORDER = PAGE_ORDER[t.type] || [];
     pages.sort((a, b) => {
       const ia = ORDER.indexOf(a), ib = ORDER.indexOf(b);
-      if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      if (ia !== -1 || ib !== -1) return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
       return a.localeCompare(b);
     });
     entry = { items, pages, saved: new Map(items.map((i) => [i.key, valueText(i.value)])),
@@ -566,8 +598,16 @@ function settingRow(it, entry) {
   label.title = [meta.description, meta.unit ? "[" + meta.unit + "]" : ""].filter(Boolean).join("\n");
   const cell = el("div", { class: "sin" });
   const row = el("div", { class: "srow", "data-key": it.key }, [label, cell]);
+  if (meta.type === "string" || meta.type === "strings") row.classList.add("wide");
   const raw = valueText(it.value);
   const parts = raw.split(",");
+
+  // The app's two markers: a value per extruder, and a value per nozzle volume type.
+  if (S.target.type === "filament" && FILAMENT_VARIANT.has(it.key)) {
+    label.append(icon("nozzle", "Can be configured per nozzle type"));
+  } else if (parts.length > 1) {
+    label.append(icon("extruder", "Configured per extruder (edit with T1" + (S.extruders > 1 ? "..T" + S.extruders : "") + ")"));
+  }
 
   if (meta.type === "bool") {
     const input = el("input", { type: "checkbox" });

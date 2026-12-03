@@ -111,8 +111,15 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   letter-spacing: 0; margin-left: auto; font-size: 10px; }
 .srow { display: grid; grid-template-columns: minmax(0, 1fr) 118px; gap: 10px; align-items: center;
   padding: 4px 0; border-bottom: 1px solid #2c2c2c; }
+.srow.wide { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+.srow.wide .sin { justify-content: stretch; }
+.srow.wide .sin input[type=text] { text-align: left; }
 .slabel { color: var(--fg); cursor: default; display: flex; align-items: center; }
 .slabel:hover { color: #fff; }
+.ico { width: 12px; height: 12px; display: inline-block; margin-left: 5px; flex: 0 0 auto;
+  background-position: center; background-repeat: no-repeat; background-size: 12px 12px; opacity: .85; }
+.ico.extruder { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cg fill='none' stroke='%238a8a8a' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M2.5 9V4.5'/%3E%3Cpath d='M6 9V2.5'/%3E%3Cpath d='M9.5 9V6'/%3E%3C/g%3E%3C/svg%3E"); }
+.ico.nozzle { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cg fill='none' stroke='%238a8a8a' stroke-width='1.2' stroke-linejoin='round'%3E%3Cpath d='M2.5 3h7l-2.6 4.2H5.1z'/%3E%3Cpath d='M6 7.2V10'/%3E%3C/g%3E%3C/svg%3E"); }
 .sin { display: flex; align-items: center; gap: 4px; justify-content: flex-end; min-width: 0; }
 .sin input[type=text], .sin select { width: 100%; min-width: 0; background: #1b1b1b; color: var(--fg);
   border: 1px solid var(--line); border-radius: 3px; padding: 3px 6px; font: inherit; }
