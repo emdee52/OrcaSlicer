@@ -141,6 +141,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .sin .field input[type=text], .sin .field input[type=number] { width: auto; flex: 1 1 auto; min-width: 0;
   border: 0; background: transparent; text-align: left; padding: 3px 2px 3px 6px; }
 .sin .field .unit { padding-right: 6px; flex: 0 0 auto; }
+/* One focus ring per control: the wrapper's border for a field, the control's own for a bare one. */
+.sin input:focus, .sin select:focus { outline: none; }
+.sin input[type=text]:focus, .sin input[type=number]:focus, .sin select:focus { border-color: var(--accent); }
+.sin .field input[type=text]:focus, .sin .field input[type=number]:focus { border-color: transparent; }
 .sin input[type=text], .sin input[type=number] { text-align: right; }
 .sin input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .sin input[type=number]::-webkit-inner-spin-button,
