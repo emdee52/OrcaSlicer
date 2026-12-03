@@ -936,6 +936,12 @@ function renderRows() {
   }
 }
 
+/* The value box: the number and its unit in one bordered field, as the app draws it. */
+function withUnit(input, unit) {
+  if (!unit) return input;
+  return el("div", { class: "field" }, [input, el("span", { class: "unit", text: unit })]);
+}
+
 /* The entry a setting edits for the extruder picked in the strip. meta.active is the app's
    own map from extruder to variant index (e.g. [1,3,5,7] for 4 extruders on High Flow). */
 function variantIndex(meta, len) {
@@ -953,7 +959,7 @@ function settingRow(it, entry) {
   if (meta.type === "string" || meta.type === "strings") row.classList.add("wide");
   const raw = valueText(it.value);
   const parts = raw.split(",");
-  const unit = () => { if (meta.unit) cell.append(el("span", { class: "unit", text: meta.unit })); };
+  const unit = () => { /* the unit now lives inside the field, see withUnit */ };
 
   // The app's two markers: a value per extruder, and a value per nozzle volume type.
   if (S.target.type === "filament" && FILAMENT_VARIANT.has(it.key)) {
@@ -1013,8 +1019,7 @@ function settingRow(it, entry) {
       vec[idx] = input.value.trim();
       onEditValue(it, vec.join(","), entry, row);
     });
-    cell.append(input);
-    unit();
+    cell.append(withUnit(input, meta.unit));
   } else {
     const numeric = ["int", "float", "ints", "floats"].includes(meta.type);
     const input = el("input", { type: numeric ? "number" : "text" });
@@ -1023,8 +1028,7 @@ function settingRow(it, entry) {
     input.value = raw;
     input.spellcheck = false;
     input.addEventListener("input", () => onEditValue(it, input.value, entry, row));
-    cell.append(input);
-    unit();
+    cell.append(withUnit(input, meta.unit));
   }
 
   if (raw !== valueText(entry.saved.get(it.key))) {

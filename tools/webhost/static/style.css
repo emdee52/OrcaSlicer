@@ -135,6 +135,12 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   border: 1px solid var(--line); border-radius: 3px; padding: 3px 6px; font: inherit; }
 .sin input[type=text], .sin input[type=number] { width: 90px; flex: 0 0 auto; }
 .sin select { width: 118px; flex: 0 0 auto; }
+.sin .field { display: flex; align-items: center; width: 110px; background: #1b1b1b;
+  border: 1px solid var(--line); border-radius: 3px; flex: 0 0 auto; }
+.sin .field:focus-within { border-color: var(--accent); }
+.sin .field input[type=text], .sin .field input[type=number] { width: auto; flex: 1 1 auto; min-width: 0;
+  border: 0; background: transparent; text-align: left; padding: 3px 2px 3px 6px; }
+.sin .field .unit { padding-right: 6px; flex: 0 0 auto; }
 .sin input[type=text], .sin input[type=number] { text-align: right; }
 .sin input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .sin input[type=number]::-webkit-inner-spin-button,
