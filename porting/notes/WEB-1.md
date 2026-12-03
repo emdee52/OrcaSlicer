@@ -285,6 +285,31 @@ gradient with a divider) and a **barycentric triangle** for three, drawn by samp
 drag -> 20/40/40, then `filament_add_mixed` wrote `[1,2,3] 20/40/40` (colour `#998C3A`).
 Rows grey out a slot another row already holds, so a duplicate mix cannot be built.
 
+## P2g - the app's own icons (2026-12-03)
+
+`StaticLine` draws `resources/images/<icon>.svg` at 18 px before every group title, and
+`add_options_page(L"Page", "icon")` gives each settings page one. The names are not in the MCP
+data, so `tools/webhost/gen_group_icons.py` reads them out of `Tab.cpp` into
+`static/group_icons.json`:
+
+```json
+{"pages": {"Quality": "custom-gcode_quality", ...},
+ "groups": {"Quality > Layer height": "param_layer_height", ...},
+ "bare": {"Layer height": "param_layer_height", ...}}
+```
+
+22 pages, 84 groups, 72 bare entries. `webhost.py` serves the SVGs at `/icons/<name>.svg` from
+`resources/images` (name whitelisted to `param_*` / `custom-gcode_*`, `--resources` for a build
+that keeps its own copy), and the SPA puts them before each group title and page tab. Verified:
+tab icons load (`custom-gcode_quality` etc., 16 px), group icons load (`param_layer_height`,
+`param_precision`, `param_wall_surface`, ... 18 px), the unmapped "Other" page has none, and
+`/icons/../webhost.py` is 404.
+
+Maintenance: re-run the generator after an upstream merge that adds or renames groups; a missing
+entry renders the row without an icon rather than breaking. `where` titles are translated when the
+app runs in another language, so those lookups miss and the icon is simply absent.
+
+
 
 
 

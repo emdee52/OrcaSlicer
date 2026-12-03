@@ -36,6 +36,7 @@ paste the token. Options:
 | `--token` | generated in `<work>\token` | Access token. |
 | `--datadir` | `%APPDATA%\OrcaSlicer` | Where `mcp/server.json` and `mcp/token` live. |
 | `--work` | `<datadir>\webhost` | Uploads, exports, access token. |
+| `--resources` | the checkout's `resources` | Where `/icons/*.svg` come from; point it at the app's own folder for another layout. |
 | `--max-upload-mb` | 512 | Upload cap. |
 
 The browser never sees the app's MCP token. The webhost holds it and injects it.
