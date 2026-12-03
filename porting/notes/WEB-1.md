@@ -334,6 +334,16 @@ the `< 900px` media query still collapses to one column with the splitter hidden
 `localStorage` (`orcaweb.side`) and restored on load. Verified: drag 470 -> 600 (grid
 `600px 5px 1190px 250px`), reload restores 600, double-click gives 470, ArrowLeft 450.
 
+### P2j - value boxes were twice too wide (2026-12-03)
+
+Switching ints to `<input type=number>` silently dropped them out of the shared field rule
+(`.sin input[type=text]`), so they kept the browser's 169px default and overflowed the 118px column;
+a long unit such as `mm/s or %` then ran past the pane. Now: value boxes are a fixed 90px, selects
+keep 118px, the row's control column is `auto` so the unit sits right after the box, and the field
+rule covers `[type=number]` (spinners hidden). Measured after: input 90px (was 169.6), `mm/s or %`
+inside the row, `#settings` scrollWidth == clientWidth (no horizontal overflow).
+
+
 
 
 
