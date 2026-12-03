@@ -241,9 +241,6 @@
 #include "ModelMall.hpp"
 #include "HintNotification.hpp"
 
-// [ORCAPORT:MCP-1] embedded MCP server
-#include "OrcaMCP/OrcaMCPServer.hpp"
-
 #include "slic3r/Utils/NetworkAgentFactory.hpp"
 #include "slic3r/Utils/BBLNetworkPlugin.hpp"
 #include "slic3r/Utils/bambu_networking.hpp"
@@ -1199,11 +1196,6 @@ void GUI_App::post_init()
     CallAfter([this] {
             mainframe->refresh_plugin_tips();
         });
-
-    // [ORCAPORT:MCP-1] BEGIN - start the MCP endpoint only when explicitly enabled (env ORCA_EXT_MCP or app key orca_ext_mcp)
-    if (is_mcp_enabled())
-        start_http_server();
-    // [ORCAPORT:MCP-1] END
 
     // remove old log files over LOG_FILES_MAX_NUM
     std::string log_addr = data_dir();
@@ -8439,12 +8431,7 @@ void GUI_App::on_stealth_mode_enter()
 
 void GUI_App::start_http_server(const std::string& provider)
 {
-    // [ORCAPORT:MCP-1] route /mcp to the MCP server; everything else to provider-specific auth
-    m_http_server->set_request_handler([provider](const std::string& method, const std::string& url, const std::string& body)
-        -> std::shared_ptr<HttpServer::Response> {
-        if (url.find("/mcp") != std::string::npos) {
-            return OrcaMCPServer::handle_request(method, url, body);
-        }
+    m_http_server->set_request_handler([provider](const std::string& url) {
         return HttpServer::auth_handle_request(url, provider);
     });
 
@@ -8459,12 +8446,7 @@ void GUI_App::start_http_server(int port, const std::string& provider)
         return;
     }
 
-    // [ORCAPORT:MCP-1] keep the /mcp route when the OAuth flow (re)configures the server on a fixed port
-    m_http_server->set_request_handler([provider](const std::string& method, const std::string& url, const std::string& body)
-        -> std::shared_ptr<HttpServer::Response> {
-        if (url.find("/mcp") != std::string::npos) {
-            return OrcaMCPServer::handle_request(method, url, body);
-        }
+    m_http_server->set_request_handler([provider](const std::string& url) {
         return HttpServer::auth_handle_request(url, provider);
     });
 
@@ -8482,14 +8464,6 @@ void GUI_App::start_http_server(int port, const std::string& provider)
 void GUI_App::stop_http_server()
 {
     m_http_server->stop();
-}
-
-// [ORCAPORT:MCP-1] single source of truth for "is the embedded MCP endpoint enabled".
-bool GUI_App::is_mcp_enabled() const
-{
-    if (const char* env = std::getenv("ORCA_EXT_MCP"); env != nullptr && *env != '\0' && std::string(env) != "0")
-        return true;
-    return app_config != nullptr && app_config->get_bool("orca_ext_mcp");
 }
 
 #ifdef __linux__
