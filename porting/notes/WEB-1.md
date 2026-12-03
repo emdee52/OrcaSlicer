@@ -168,3 +168,37 @@ canvas view 586x1010, and a `layer_height` edit that `settings_get` then read ba
 transforms, gizmos, painting, per-object overrides and height ranges, sliced toolpath preview
 (host screenshots for now), multi-user.
 
+## P2 - the settings pane now looks like the app's (2026-12-03)
+
+Same files, static only; no sidecar change. The pane follows Orca's sidebar shape:
+
+- **Preset header** - printer combo, filament chips 1..n tinted with the real `#RRGGBB` from
+  `filament_list`, the active slot's filament combo, process combo. Each label switches which
+  preset's settings the pages edit; each combo calls `preset_select`. `app_state.presets` marks
+  the selection (`preset_list` carries no selected flag in practice).
+- **Page tabs** in the app's order (Quality, Strength, Speed, Support, Multimaterial, Others),
+  built from the first segment of `meta.where`; filament opens on `Filament`, printer on
+  `Basic information`.
+- **Group headers** from the second segment of `meta.where`, grouped in first-appearance order.
+  The raw reply interleaves groups (definition order), so the rows are regrouped client-side;
+  without that, "Overhangs" and "Walls and surfaces" appear twice on the Quality page.
+- **Rows** put the tooltip on the label (hover) instead of printing the description inline,
+  the unit after the control, an enum as a select with the app's labels, and a teal dot while a
+  value differs from what was loaded.
+- **Search** spans the whole type, not the open page, and shows hits as `Page > Group`.
+- **Visibility** Simple/Advanced/Expert filters on `meta.mode` locally; the host's own mode is
+  read from `app_state.mode` but never changed.
+- **Save / Delete** via `preset_save` (name dialog, replace checkbox) and `preset_delete`.
+- One `settings_list {include_meta:true, limit:500, offset}` sweep per type; the 100-item
+  default page was silently truncating Quality (130) before.
+
+Verified in the browser: edit `layer_height` -> app reads `0.24`, dot shown, revert clears it;
+search `ironing` -> 18 hits across five pages; mode Simple -> 7 rows, Expert -> 130; filament
+chip 2 -> 24 filament settings; process preset `0.20 PLA HF` -> `0.08 Extra Fine` -> back,
+with `app_state.presets.process` following each time.
+
+Left for later: per-extruder rows for vector settings (they show as one comma field), rich
+tooltips, the preset edit dialog behind the pencil (it only switches target today), and
+marking `meta.mode` on rows.
+
+
