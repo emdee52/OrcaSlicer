@@ -25,6 +25,9 @@ const S = {
   search: "",
   presets: { printer: [], process: [], filament: [] },
   filaments: [],
+  extruder: 0,
+  extruders: 1,
+  extruderLabels: [],
   gcode: null,
   timer: null,
 };
@@ -217,7 +220,39 @@ async function loadPresetData() {
   S.presets.process = process.items || [];
   S.presets.filament = filament.items || [];
   S.filaments = fils.filaments || [];
+  await loadExtruders();
   renderPresets();
+}
+
+/* Orca shows one field per setting, bound to the extruder picked in its T1..Tn strip. */
+async function loadExtruders() {
+  try {
+    const g = await rpc("settings_get", {
+      type: "printer", keys: ["nozzle_diameter", "nozzle_volume_type"],
+    });
+    const val = (k) => String(g.items?.find((i) => i.key === k)?.value || "");
+    const diam = val("nozzle_diameter").split(",").filter(Boolean);
+    S.extruders = Math.max(1, diam.length);
+    S.extruderLabels = val("nozzle_volume_type").split(",") .filter(Boolean)
+      .map((v) => (v === "High Flow" ? "HF" : v === "Standard" ? "SF" : ""));
+  } catch {
+    S.extruders = 1;
+    S.extruderLabels = [];
+  }
+  if (S.extruder >= S.extruders) S.extruder = 0;
+}
+
+function renderExtruderTabs() {
+  const root = $("#extabs");
+  root.replaceChildren();
+  root.hidden = S.extruders < 2;
+  for (let i = 0; i < S.extruders; i++) {
+    root.append(el("button", {
+      class: i === S.extruder ? "on" : "",
+      text: "T" + (i + 1) + (S.extruderLabels[i] ? " " + S.extruderLabels[i] : ""),
+      onclick: () => { S.extruder = i; renderExtruderTabs(); renderRows(); },
+    }));
+  }
 }
 
 function presetLabel(p) {
@@ -232,64 +267,84 @@ function renderPresets() {
   const selProcess = S.app?.presets?.process;
   const selFilaments = S.app?.presets?.filaments || [];
 
-  // printer
-  const printerSel = el("select", { class: "pselect" });
-  for (const p of S.presets.printer) {
-    printerSel.append(el("option", { value: p.name, text: presetLabel(p) }));
-  }
-  if (selPrinter) printerSel.value = bestMatch(S.presets.printer, selPrinter);
+  const printerSel = presetSelect(S.presets.printer, selPrinter);
   printerSel.addEventListener("change", () => changePreset("printer", printerSel.value));
-  root.append(el("div", { class: "prow" + (S.target.type === "printer" ? " on" : ""), "data-t": "printer" }, [
+  root.append(el("div", { class: "prow" + (S.target.type === "printer" ? " on" : "") }, [
     el("button", { class: "plab", text: "Printer", title: "Show the printer's settings", onclick: () => setTarget("printer") }),
     printerSel,
     el("button", { class: "pens", text: "✎", title: "Show the printer's settings", onclick: () => setTarget("printer") }),
   ]));
 
-  // filaments: chips + the active slot's preset
-  const chips = el("div", { class: "chips" });
+  root.append(el("div", { class: "fh row" }, [
+    el("span", { text: "Filament" }),
+    el("span", { class: "fspace" }),
+    el("button", { class: "mini", text: "+", title: "Add a filament slot", onclick: () => addFilament() }),
+    el("button", { class: "mini", text: "−", title: "Remove the last filament slot", onclick: () => removeFilament() }),
+  ]));
+  const rows = el("div", { class: "filrows" });
   S.filaments.forEach((f, i) => {
     const slot = f.filament_slot || i + 1;
     const active = S.target.type === "filament" && S.target.slot === slot;
-    chips.append(el("button", {
-      class: "chip" + (active ? " on" : ""),
-      style: "background:" + (f.colour || "#666"),
-      title: (f.mixed ? "Mixed " : "") + (f.preset || "filament " + slot),
-      text: String(slot),
-      onclick: () => setTarget("filament", slot),
-    }));
-  });
-  root.append(chips);
-
-  if (S.target.type === "filament") {
-    const slot = S.target.slot;
-    const filSel = el("select", { class: "pselect" });
-    const targets = S.presets.filament.filter((p) => p.filament_type && S.filaments[slot - 1]
-      ? p.filament_type === S.filaments[slot - 1].type || !S.filaments[slot - 1].type
-      : true);
-    for (const p of targets) filSel.append(el("option", { value: p.name, text: presetLabel(p) }));
-    const cur = selFilaments[slot - 1];
-    if (cur) filSel.value = bestMatch(targets, cur);
-    filSel.addEventListener("change", () => changePreset("filament", filSel.value, slot));
-    root.append(el("div", { class: "prow on" }, [
-      el("span", { class: "plab", text: "Filament " + slot }),
-      filSel,
+    const sel = presetSelect(filamentChoices(slot), selFilaments[slot - 1]);
+    sel.addEventListener("change", () => changePreset("filament", sel.value, slot));
+    rows.append(el("div", { class: "filrow" + (active ? " on" : "") }, [
+      el("button", {
+        class: "chip" + (active ? " on" : ""),
+        style: "background:" + (f.colour || "#666"),
+        title: (f.mixed ? "Mixed filament" : (f.preset || "filament " + slot)),
+        text: String(slot),
+        onclick: () => setTarget("filament", slot),
+      }),
+      sel,
+      el("button", { class: "pens", text: "✎", title: "Show this filament's settings", onclick: () => setTarget("filament", slot) }),
     ]));
-  }
+  });
+  root.append(rows);
 
-  // process
-  const procSel = el("select", { class: "pselect" });
-  for (const p of S.presets.process) {
-    procSel.append(el("option", { value: p.name, text: presetLabel(p) }));
-  }
-  if (selProcess) procSel.value = bestMatch(S.presets.process, selProcess);
+  const procSel = presetSelect(S.presets.process, selProcess);
   procSel.addEventListener("change", () => changePreset("process", procSel.value));
-  root.append(el("div", { class: "prow" + (S.target.type === "process" ? " on" : ""), "data-t": "process" }, [
+  root.append(el("div", { class: "prow" + (S.target.type === "process" ? " on" : "") }, [
     el("button", { class: "plab", text: "Process", title: "Show the process's settings", onclick: () => setTarget("process") }),
     procSel,
     el("button", { class: "pens", text: "✎", title: "Show the process's settings", onclick: () => setTarget("process") }),
   ]));
 
   updateDeleteButton();
+}
+
+function presetSelect(list, current) {
+  const sel = el("select", { class: "pselect" });
+  for (const p of list) sel.append(el("option", { value: p.name, text: presetLabel(p) }));
+  if (current) sel.value = bestMatch(list, current);
+  return sel;
+}
+
+function filamentChoices(slot) {
+  const type = S.filaments[slot - 1]?.type;
+  if (!type) return S.presets.filament;
+  const same = S.presets.filament.filter((p) => !p.filament_type || p.filament_type === type);
+  return same.length ? same : S.presets.filament;
+}
+
+async function addFilament() {
+  const r = await call("filament_add", {});
+  if (r && r.status === "blocked_by_dialog") return;
+  await afterFilamentChange();
+}
+
+async function removeFilament() {
+  if (S.filaments.length <= 1) return;
+  const r = await call("filament_delete", { filament_slot: S.filaments.length });
+  if (r && r.status === "blocked_by_dialog") return;
+  await afterFilamentChange();
+}
+
+async function afterFilamentChange() {
+  await rpc("app_wait", { for: "idle", timeout_s: 20 }).catch(() => {});
+  S.cache = {};
+  await boot(false);
+  await loadPresetData();
+  await loadTarget(true);
 }
 
 function bestMatch(list, name) {
@@ -417,7 +472,8 @@ async function loadTarget(resetPage) {
       if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
       return a.localeCompare(b);
     });
-    entry = { items, pages, saved: new Map(items.map((i) => [i.key, valueText(i.value)])) };
+    entry = { items, pages, saved: new Map(items.map((i) => [i.key, valueText(i.value)])),
+              byKey: new Map(items.map((i) => [i.key, i])) };
     S.cache[key] = entry;
   }
   if (resetPage || !S.page || !entry.pages.includes(S.page)) {
@@ -427,6 +483,7 @@ async function loadTarget(resetPage) {
     S.page = (preferred && entry.pages.includes(preferred)) ? preferred : (entry.pages[0] || null);
   }
   renderTabs(entry);
+  renderExtruderTabs();
   renderRows();
   updateDeleteButton();
   status("ready");
@@ -471,6 +528,19 @@ function renderRows() {
   } else {
     items = items.filter((it) => it._page === S.page && modeAllows(it.meta?.mode));
   }
+
+  // Orca's Speed page shows each speed or its volumetric alternative, by enable_volumetric_speeds.
+  const volItem = entry.byKey?.get("enable_volumetric_speeds");
+  const volumetric = String(volItem ? volItem.value : "").toLowerCase() === "true";
+  const volKeys = new Set(items.filter((i) => i.key.endsWith("_volumetric_flow")).map((i) => i.key));
+  items = items.filter((it) => {
+    if (it.key.endsWith("_volumetric_flow")) return volumetric;
+    if (volumetric && it.key.endsWith("_speed")) {
+      return !volKeys.has(it.key.slice(0, -"_speed".length) + "_volumetric_flow");
+    }
+    return true;
+  });
+
   root.replaceChildren();
   if (!items.length) {
     root.append(el("div", { class: "muted", text: q ? "No setting matches." : "No settings on this page." }));
@@ -492,53 +562,64 @@ function renderRows() {
 
 function settingRow(it, entry) {
   const meta = it.meta || {};
-  const label = el("label", { class: "slabel" }, [
-    el("span", { text: meta.label || it.key }),
-  ]);
-  if (meta.description) label.title = meta.description;
+  const label = el("label", { class: "slabel" }, [el("span", { text: meta.label || it.key })]);
+  label.title = [meta.description, meta.unit ? "[" + meta.unit + "]" : ""].filter(Boolean).join("\n");
   const cell = el("div", { class: "sin" });
-  let input;
-  let isBool = false, isEnum = false, isVector = false;
+  const row = el("div", { class: "srow", "data-key": it.key }, [label, cell]);
+  const raw = valueText(it.value);
+  const parts = raw.split(",");
 
   if (meta.type === "bool") {
-    isBool = true;
-    input = el("input", { type: "checkbox" });
-    input.checked = it.value === true || it.value === "true" || it.value === "1";
-    input.addEventListener("change", () => onEdit(it, input.checked, entry, row));
+    const input = el("input", { type: "checkbox" });
+    input.checked = raw === "true" || raw === "1";
+    input.addEventListener("change", () => onEditValue(it, input.checked, entry, row));
+    cell.append(input);
   } else if (meta.type === "enum") {
-    isEnum = true;
-    input = el("select");
-    const values = meta.values || [];
-    const labels = meta.labels || [];
+    const input = el("select");
+    const values = meta.values || [], labels = meta.labels || [];
     values.forEach((v, i) => input.append(el("option", { value: v, text: labels[i] || v })));
-    input.value = String(it.value);
-    input.addEventListener("change", () => onEdit(it, input.value, entry, row));
+    input.value = raw;
+    input.addEventListener("change", () => onEditValue(it, input.value, entry, row));
+    cell.append(input);
+  } else if (parts.length > 1) {
+    // A value per extruder. Orca shows the field of the extruder picked in its T strip,
+    // not every value at once, so this does the same and keeps the other entries intact.
+    const vec = parts.slice();
+    const idx = Math.min(S.extruder, vec.length - 1);
+    const input = el("input", { type: "text", value: (vec[idx] || "").trim() });
+    input.spellcheck = false;
+    input.addEventListener("input", () => {
+      vec[idx] = input.value.trim();
+      onEditValue(it, vec.join(","), entry, row);
+    });
+    cell.append(input);
+    if (meta.unit) cell.append(el("span", { class: "unit", text: meta.unit }));
   } else {
-    isVector = /s$/.test(meta.type || "");
-    input = el("input", { type: "text" });
+    const input = el("input", { type: "text" });
     if (meta.type === "int" || meta.type === "float" || meta.type === "percent") {
       input.setAttribute("inputmode", meta.type === "int" ? "numeric" : "decimal");
     }
-    input.value = valueText(it.value);
+    input.value = raw;
     input.spellcheck = false;
-    input.addEventListener("input", () => onEdit(it, input.value, entry, row));
+    input.addEventListener("input", () => onEditValue(it, input.value, entry, row));
+    cell.append(input);
+    if (meta.unit) cell.append(el("span", { class: "unit", text: meta.unit }));
   }
-  cell.append(input);
-  if (meta.unit) cell.append(el("span", { class: "unit", text: meta.unit }));
-  const row = el("div", { class: "srow" + (isVector ? " vector" : ""), "data-key": it.key }, [label, cell]);
 
-  const dot = el("b", { class: "dot", title: "Changed from the saved preset" });
-  if (valueText(it.value) !== valueText(entry.saved.get(it.key))) label.append(dot);
+  if (raw !== valueText(entry.saved.get(it.key))) {
+    label.append(el("b", { class: "dot", title: "Changed from the saved preset" }));
+  }
   return row;
 }
 
-function onEdit(it, value, entry, row) {
+function onEditValue(it, value, entry, row) {
   clearTimeout(S.timer);
   const changed = valueText(value) !== valueText(entry.saved.get(it.key));
   const label = row.querySelector(".slabel");
   let dot = label.querySelector(".dot");
   if (changed && !dot) label.append(el("b", { class: "dot", title: "Changed from the saved preset" }));
   if (!changed && dot) dot.remove();
+  it.value = value;
 
   S.timer = setTimeout(async () => {
     try {
@@ -546,6 +627,8 @@ function onEdit(it, value, entry, row) {
       if (S.target.type === "filament") args.filament_slot = S.target.slot;
       await rpc("settings_set", args);
       status("changed " + (it.meta?.label || it.key));
+      // The Speed page swaps its rows when this flips.
+      if (it.key === "enable_volumetric_speeds") renderRows();
     } catch (e) {
       status(e.message, true);
     }

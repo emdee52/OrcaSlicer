@@ -15,19 +15,22 @@
 </header>
 
 <main>
-  <section id="objects" class="pane">
-    <h2>Objects</h2>
-    <div class="row">
-      <label class="file">Import
-        <input id="file" type="file" accept=".stl,.3mf,.step,.stp,.obj,.amf,.svg">
-      </label>
-      <button id="slice">Slice</button>
+  <section id="settings" class="pane side">
+    <div id="presets"></div>
+    <div id="tabs" class="tabs"></div>
+    <div id="extabs" class="extabs" hidden></div>
+    <div class="row searchrow">
+      <input id="search" type="search" placeholder="Search in preset" autocomplete="off">
+      <select id="mode" title="Settings visibility">
+        <option value="simple">Simple</option>
+        <option value="advanced">Advanced</option>
+        <option value="expert" selected>Expert</option>
+      </select>
     </div>
-    <div id="plates" class="list"></div>
-    <div id="stats" class="stats"></div>
-    <div class="row">
-      <button id="export" disabled>Export G-code</button>
-      <a id="download" class="button" hidden>Download</a>
+    <div id="rows" class="rows"></div>
+    <div class="presetfoot">
+      <button id="presave">Save preset</button>
+      <button id="predel" disabled>Delete</button>
     </div>
   </section>
 
@@ -43,21 +46,19 @@
     <div id="shotwrap"><img id="preview" alt=""></div>
   </section>
 
-  <section id="settings" class="pane wide">
-    <div id="presets"></div>
-    <div id="tabs" class="tabs"></div>
-    <div class="row searchrow">
-      <input id="search" type="search" placeholder="Search in preset" autocomplete="off">
-      <select id="mode" title="Settings visibility">
-        <option value="simple">Simple</option>
-        <option value="advanced">Advanced</option>
-        <option value="expert" selected>Expert</option>
-      </select>
+  <section id="objects" class="pane">
+    <h2>Objects</h2>
+    <div class="row">
+      <label class="file">Import
+        <input id="file" type="file" accept=".stl,.3mf,.step,.stp,.obj,.amf,.svg">
+      </label>
+      <button id="slice">Slice</button>
     </div>
-    <div id="rows" class="rows"></div>
-    <div class="presetfoot">
-      <button id="presave">Save preset</button>
-      <button id="predel" disabled>Delete</button>
+    <div id="plates" class="list"></div>
+    <div id="stats" class="stats"></div>
+    <div class="row">
+      <button id="export" disabled>Export G-code</button>
+      <a id="download" class="button" hidden>Download</a>
     </div>
   </section>
 </main>
