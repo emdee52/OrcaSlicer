@@ -274,6 +274,18 @@ pane only treated `bool` (scalar) as a checkbox, so every per-extruder boolean w
 - The dialog covers 2..n components, so a mix the app would refuse (one slot repeated, or a sum
   other than 100) cannot be submitted: Add stays disabled with the reason next to the total.
 
+### P2f - the mix dialog now follows the app's (same day)
+
+`MixedFilamentDialog.cpp` is the model (`MAX_COMPONENTS = 3`): rows of "Filament N" with a colour
+dot and a combo of the physical slots, `+ Filament` until three, a live result swatch, and the
+ratio picker the app uses for each count - a **draggable ratio bar** for two components (blend
+gradient with a divider) and a **barycentric triangle** for three, drawn by sampling the blend per
+4x4 cell and draggable as a point. Percentages sit under the picker, and both clamp to the app's
+1% minimum. Verified: bar drag 50/50 -> 70/30, third component -> triangle with 34/33/33, triangle
+drag -> 20/40/40, then `filament_add_mixed` wrote `[1,2,3] 20/40/40` (colour `#998C3A`).
+Rows grey out a slot another row already holds, so a duplicate mix cannot be built.
+
+
 
 
 
