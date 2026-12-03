@@ -201,4 +201,26 @@ Left for later: per-extruder rows for vector settings (they show as one comma fi
 tooltips, the preset edit dialog behind the pencil (it only switches target today), and
 marking `meta.mode` on rows.
 
+## P2b - layout, extruder strip, speed pairs, filament rows (2026-12-03)
+
+- **Layout is now Orca's**: settings pane on the left, 3D view in the middle, objects and the
+  slice/export buttons on the right. The pane keeps its own scroll; the save/delete footer
+  sticks to the bottom.
+- **Per-extruder values follow Orca's own model**, not one row per value. The desktop binds a
+  per-extruder setting to `option=inner_wall_speed[0]` and switches the index with the T1..Tn
+  strip above the settings (confirmed in `widget_list`: one `TextInput option=inner_wall_speed[0]`,
+  `buttons T1 HF..T4 HF`). The pane does the same: a T1..Tn strip from `nozzle_diameter` and
+  `nozzle_volume_type` (`T1 HF`), and each vector setting shows the selected extruder's entry.
+  An edit reads the whole vector, replaces that one entry and sends it back, so the other
+  extruders keep their values (verified: `600,600,301,600,...` while on T3, then back to 300).
+  Eight T rows per setting, which is what a raw `floats` field implies, are not what the app
+  shows and made the page unusable.
+- **Speed page shows speeds or their volumetric alternatives**, never both, as
+  `ConfigManipulation` does: with `enable_volumetric_speeds` off the `*_speed` rows show and the
+  `*_volumetric_flow` pairs hide; flipping the checkbox swaps them (measured: 0/54 -> 12/54).
+- **Filament** is a row per slot like Orca's list: colour chip with the slot number, preset
+  combo, pencil, plus the `+` and `-` buttons in the section header (`filament_add`,
+  `filament_delete` of the last slot). Adding and deleting worked against the app (4 -> 3 -> 4).
+
+
 
