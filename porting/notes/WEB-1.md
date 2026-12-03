@@ -239,6 +239,25 @@ marking `meta.mode` on rows.
   Advanced, Multimaterial, Dependencies, Notes, Setting Overrides, then any unknown page.
 - Single-string settings (gcode fields) take the whole row, as the app's multiline fields do.
 
+## P2d - control types and the variant index (2026-12-03)
+
+Boolean settings arrived as text: `coBools` values come back as `"0,0"` / `"nil,nil"`, and the
+pane only treated `bool` (scalar) as a checkbox, so every per-extruder boolean was a text field.
+
+- `bools` -> a checkbox bound to the extruder's entry; writing replaces that entry and keeps the
+  rest, so `nil` in the untouched entries stays `nil` (`activate_air_filtration` "0,0" -> "0,1" ->
+  "0,0" measured).
+- `enums` -> a select with the app's labels; `ints` -> a number input with `meta.min` and step 1.
+- **`meta.active` is the map a vector needs.** For 4 High Flow extruders `inner_wall_speed` has 8
+  entries and `meta.active = [1,3,5,7]`, with `meta.variants` naming each entry
+  (`"extruder 3: Direct Drive High Flow"`). The pane had been treating the strip index as the
+  vector index, i.e. T3 wrote entry 2 (`"extruder 2: Standard"`) instead of entry 5. It now
+  resolves `active[extruder]` for every vector control. Verified: on T3, `inner_wall_speed` wrote
+  index 5 and the app read `600,600,300,600,300,555,300,600`, then back.
+- Filament vectors are indexed the same way: `filament_wipe` has 2 entries (Standard/High Flow)
+  with `active = [1,1,1,1]`, so every extruder edits the High Flow entry the filament uses.
+
+
 
 
 
