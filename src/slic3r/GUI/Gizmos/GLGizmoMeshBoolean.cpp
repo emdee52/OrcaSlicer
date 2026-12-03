@@ -279,7 +279,7 @@ std::optional<TriangleSelector::SavedPainting> VolumeInfo::save_painting() const
     if (wxGetApp().app_config->get_bool("keep_painting")) {
         std::optional<TriangleSelector::SavedPainting> saved_painting = mv->save_painting();
         if (saved_painting) {
-            saved_painting->mesh.transform(trafo);
+            saved_painting->transform(trafo);
         }
         return saved_painting;
     }
@@ -430,7 +430,7 @@ void GLGizmoMeshBoolean::on_render_input_window(float x, float y, float bottom_l
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_Button));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_Button));
         ImGui::PushStyleColor(ImGuiCol_Border, { 0, 0, 0, 0 });
-        if (ImGui::Button((into_u8(ImGui::TextSearchCloseIcon) + "tool").c_str(), {18, 18}))
+        if (ImGui::Button((into_u8(ImGui::TextSearchCloseIcon) + "##tool").c_str(), {18, 18}))
         {
             m_tool.reset();
         }
@@ -514,9 +514,9 @@ bool GLGizmoMeshBoolean::perform_operation()
     }
 
     TriangleMesh temp_src_mesh = m_src.mv->mesh();
-    temp_src_mesh.transform(m_src.trafo);
+    temp_src_mesh.transform(m_src.trafo, true);
     TriangleMesh temp_tool_mesh = m_tool.mv->mesh();
-    temp_tool_mesh.transform(m_tool.trafo);
+    temp_tool_mesh.transform(m_tool.trafo, true);
     m_outcome.triangles_in  = int(temp_src_mesh.its.indices.size());
     const double volume_in  = its_volume(temp_src_mesh.its);
     std::vector<TriangleMesh> temp_mesh_resuls;

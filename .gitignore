@@ -58,3 +58,5 @@ ctest_results.xml
 /*.stl
 /*.3mf
 /.openchamber/
+.superpowers/
+docs/sf-plan/
