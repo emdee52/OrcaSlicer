@@ -127,3 +127,44 @@ dialog auto-answer rules. SPA: viewer from `project_export {format:"drc"}`, obje
 download, and a preview pane that restores the window for a canvas screenshot.
 Acceptance: a part sliced entirely from a browser, G-code byte-identical to the same project
 sliced by hand in the GUI.
+
+## P1 implemented and verified (2026-12-03)
+
+`tools/webhost/` - `webhost.py` (Python 3 stdlib) and `static/` (no build step):
+
+- LAN bind, CIDR allowlist (loopback and private ranges by default), access token with an
+  `HttpOnly`/`SameSite=Strict` cookie, login page.
+- `POST /api/upload` writes the file under `<work>/uploads` and returns the absolute path;
+  `POST /api/rpc` proxies `{name, arguments}` to the app's MCP with the bearer token, which the
+  browser never sees; `GET /api/file/<name>` serves only `<work>/exports`; relative
+  `project_export.path` and `window_screenshot.save_path` are resolved into that folder.
+- SPA: object/plate list, import, slice with the app's time/filament/layer result, G-code
+  export and download, live view from `window_screenshot {target:"canvas"}` with
+  `view_set` camera buttons, and settings for Process/Printer/Filament 1 generated from
+  `settings_list` metadata (label, tooltip, unit, enum labels) and written with `settings_set`.
+
+Verified in a real browser (Playwright) against the running app: login, object list with size
+`91.5 x 19.5 x 3`, slice -> `6m 45s / 4.21 g / 15 layers / 3.05 mm`, G-code download (743 KB),
+canvas view 586x1010, and a `layer_height` edit that `settings_get` then read back.
+
+### Gotchas found while wiring it
+
+- `object_list {detail: true}` has **no** top-level `size`; it is `bbox.size`.
+- `settings_list` returns `{items:[{key, value, meta}], total, offset, next_offset}` and takes a
+  page name as `where` (e.g. `Quality` -> 130 settings). `settings_list_pages` gives
+  `{pages:[{page, groups:[{group, settings}]}]}`.
+- **A call whose arguments do not match a tool's schema opens a native file picker** (it falls
+  back to the person's form). `dialog_answer` cannot press one, and `dialog_auto_answer`
+  registered afterwards does **not** answer the picker already open (measured: `uses: 0`).
+  Every call then fails with "A modal dialog is open". Closing it needed an OS-level `WM_CLOSE`
+  on the process's `#32770` windows. Prevention only: the sidecar must always send real
+  arguments and never call a tool whose schema is empty by accident.
+- While a native picker is open, `app_state` still replies, so a client can detect the wedge but
+  not clear it.
+
+### Still missing
+
+3D geometry in the browser (`project_export {format:"drc"}` is available for it), object
+transforms, gizmos, painting, per-object overrides and height ranges, sliced toolpath preview
+(host screenshots for now), multi-user.
+
