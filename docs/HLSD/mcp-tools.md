@@ -145,7 +145,7 @@ remembered plate type and the plates on the global type. It takes only the types
 | `object_rename` | Rename an object or a part | `object`, `part`, `name` |
 | `object_set_instances` | Give an object a number of instances, or one more or one fewer | `object`; `count`, or `delta`: 1, -1 |
 | `object_separate_instances` | Make instances separate objects, as Set as Individual Objects does | `object`, or `instances` |
-| `object_split` | Split an object into objects or into parts | `object`; `into`: objects, parts; `keep_z` |
+| `object_split` | Split an object into objects or into parts, or move some of its parts into their own objects | `object`; `into`: objects, parts; `keep_z`; `parts` (with `one_object`) |
 | `object_assemble` | Assemble objects into one object of parts | `objects` |
 | `object_order` | Order a plate's objects by name, filament, height or size, or into a given order, which sets the list and the print order | `by`: name, filament, height, size; `descending`; or `order`; `plate`, `all` |
 | `object_drop` | Drop objects or parts onto the bed | targets |
@@ -162,7 +162,7 @@ remembered plate type and the plates on the global type. It takes only the types
 | `object_paint` | Open a painting gizmo on an object's instance | `type`: supports, seam, color, fuzzy_skin; `object`, `instance` |
 | `object_measure` | Open the Measure gizmo on objects, or on the selection as it is | targets |
 | `object_simplify` | Open the Simplify gizmo on a part | `object`, `part` |
-| `object_cut` | Cut an instance along a plane, as the Cut gizmo's Perform cut does, or open the Cut gizmo on it | `object`, `instance`; acting: `z` or `plane`, `keep`: both, upper, lower; `upper`, `lower`: as_cut, place_on_cut, flip; `to_parts` |
+| `object_cut` | Cut an instance along a plane, as the Cut gizmo's Perform cut does, cut a shaped hole with it, or open the Cut gizmo on it | `object`, `instance`; acting: `z` or `plane`, `keep`: both, upper, lower; `upper`, `lower`: as_cut, place_on_cut, flip; `to_parts`; with a shaped cut `shape`: circle, square, hexagon, `size`, `through`, `depth`; `split_disconnected` |
 | `object_lay_on_face` | Turn an instance so that the face a direction names lies on the bed, or open Lay on Face on it | `object`, `instance`; acting: `normal`, `frame`: object, world |
 | `object_set_brim_ears` | Set an object's brim ears at bed positions, or clear them, or open the Brim Ears gizmo on it | `object`, `instance`; acting: `points`, `clear` |
 | `object_set_height_ranges` | Replace an object's height range modifiers | `object`, `ranges` |
@@ -182,7 +182,7 @@ its refusal names what is missing.
 | `part_add` | Add a part, a negative part, a modifier, a support blocker or enforcer, or a precise seam to an object: a primitive shape, or a model file other than an SVG, whose parts `object_add_svg` adds through the SVG gizmo, which places them where the camera looks | `type`: part, negative, modifier, support_blocker, support_enforcer, precise_seam; `shape` and `size`, or `path`; `object`, `position` |
 | `part_change_type` | Change what parts are, as Change Type does, and a precise seam's subtype | `type`, as `part_add` takes it; `subtype`: center, left, right, enforced, blocked, neutral; `parts` |
 | `part_replace` | Replace a part's mesh with a model file's, keeping its settings, type, filament and placement | `object`, `part`, `path` |
-| `part_boolean` | Open the Mesh Boolean gizmo on an object of two parts or more | `object` |
+| `part_boolean` | Mesh-boolean two parts of an object, or open the Mesh Boolean gizmo on it | `object`; acting: `source`, `tool`, `operation`, `delete_input` |
 
 ### Plates
 
@@ -307,6 +307,13 @@ it unloads or loses the permission, from which moment its calls are refused. An 
 dialog and journaled, when the plugin declares that it changes something, else as a read. A call of an operation
 whose plugin has unloaded, or loaded again since, is refused.
 
+### This fork's own settings
+
+| Command | What it does | Variants and main arguments |
+|---|---|---|
+| `orcaext_list` | This fork's own settings that upstream's tools cannot reach: its project-level keys (BT-1 bed-temperature offset, BF-1 first-layer flow), its local app keys (MT-1/MT-2 idle hotends, AS-1 free-Z, AS-3 Snap & Drag, MA-1's material table, PA-1's plate flow table) and each plate's MA-1 recipe mask | - |
+| `orcaext_set` | Write one of them, by scope | `scope`: project, app, plate; `key`; `value`; `plate` (with scope plate) |
+| `object_features` | This fork's per-volume paint: supports (with its typed styles), seam, multi-material, fuzzy skin, counterbore bridging, painted modifier, and a Support Zone volume's settings | `object` |
 ### View and windows
 
 | Command | What it does | Variants and main arguments |
@@ -693,13 +700,13 @@ These open a dialog or a gizmo whatever their arguments, and the caller answers 
 
 | Command | Opens | Acting arguments | Left to the gizmo |
 |---|---|---|---|
-| `object_cut` | Cut, on `object`, `instance` | `z`, or `plane` (`point`, `normal`); `keep`; `upper`, `lower`; `to_parts` | connectors, the dovetail, a cut along a contour; `object_fix` repairs the open edges a reply reports |
+| `object_cut` | Cut, on `object`, `instance` | `z`, or `plane` (`point`, `normal`); `keep`; `upper`, `lower`; `to_parts`; `shape`, `size`, `through`, `depth` (a shaped hole); `split_disconnected` | connectors, the dovetail, a cut along a contour; `object_fix` repairs the open edges a reply reports |
 | `object_lay_on_face` | Lay on Face, on `object`, `instance` | `normal`, in the object's frame or with `frame: "world"` in the 3D view's | picking one of the flat faces the gizmo finds; the other instances turn with it |
 | `object_set_brim_ears` | Brim Ears, on `object`, `instance` | `points` (bed positions, each with an optional `radius` within 0.1 to 100 mm), or `clear` | Auto-generate, with its angle and detection radius; moving an ear. The ears are the object's, stored in its coordinates, and take effect where its brim type is `painted` |
 | `object_paint` | the painting gizmo of `type`, on `object`, `instance` | none | all painting |
 | `object_measure` | Measure, on `objects` | none | everything |
 | `object_simplify` | Simplify Model, on a part: the one named, or an object's only one | none | the detail level or ratio, and Apply |
-| `part_boolean` | Mesh Boolean, on `object` | none | the operation, the two parts, Delete input, and the button |
+| `part_boolean` | Mesh Boolean, on `object` | `source`, `tool`; `operation`; `delete_input` | with no acting argument: the operation, the two parts, Delete input, and the button |
 
 ### The printing commands' dialogs
 

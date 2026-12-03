@@ -51,11 +51,10 @@ Mapping of the old fork tools (checked against `docs/HLSD/mcp-tools.md`, not aga
   gizmos and their ImGui panels, so `widget_click` opens one and `widget_set_value` drives it.
   The fork's eight gizmos appear as `Gizmo 18`.."`Gizmo 25` in that tree unless
   `get_name_from_gizmo_etype()` names them — done in `e5c9482aef`.
-- **Not expressible as arguments yet** (follow-up branch `port/fork-mcp-commands`):
-  `object_cut` covers a plane cut but not CUT-3's shape mode or CUT-4's split-disconnected;
-  `part_boolean` opens Mesh Boolean but its acting form takes no part/operation arguments;
-  `object_split` splits whole objects, not MB-4/MB-5's *selected* parts;
-  `list_orcaext_keys` and `get_object_features` have no equivalent at all.
+- **Added by MCP-4 on this branch** (`notes/MCP-4.md`) — the three commands the fork needed back
+  (`orcaext_list`, `orcaext_set`, `object_features`) and acting arguments on `object_cut` (shape,
+  size, depth, split-disconnected), `object_split` (selected parts, one object) and `part_boolean`
+  (the two parts, operation, Delete input).
 
 ## What upstream brought in this range
 
@@ -167,10 +166,10 @@ MCP slice above. Do it if a defaults-differ regression is suspected.
    dovetail undo next to CUT-3's shape, the toolbar customize dialog with the fork's gizmos,
    MT-1/MT-2's checkboxes on the new Preferences page, the send dialog's rows against
    `apply_plate_settings()`, and MB-1 through `part_boolean`.
-2. **`port/fork-mcp-commands`** — re-add the fork's own commands on upstream's catalog:
-   `list_orcaext_keys`, `get_object_features`, then acting arguments on `object_cut` (shape,
-   depth, split-disconnected) and `object_split` (selected parts, one object), then, if the
-   `widget_*` route proves clumsy, openers for the fork's gizmos.
+2. **The fork's own commands are DONE as MCP-4** on this same branch - `notes/MCP-4.md` (three
+   commands and acting arguments on three upstream ones, verified by hand over the endpoint). Left
+   open there: `test_fork.py`, a shaped cut on a single part, a structured read of the MA-1/PA-1
+   tables, and gizmo openers only if the `widget_*` route proves clumsy.
 3. **`-DSLIC3R_MSVC_PDB=0` is a build requirement now, not an option.** A fresh Windows configure
    without it hits LNK1248. Either make it the local default in `BUILD.md`'s wrapper, or split the
    heaviest MCP tool sources into their own static library.

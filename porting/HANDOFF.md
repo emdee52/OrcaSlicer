@@ -42,6 +42,11 @@ Root `AGENTS.md` has the workspace mission and session protocol.
     limit). See `BUILD.md`. The cache keeps it, so `--no-configure` rebuilds are unaffected.
   - The fork's gizmo bar **divider is deleted**: fork gizmos join upstream's toolbar
     hide/reorder/group model as ordinary icons.
+  - **MCP-4 is on the same branch** (`notes/MCP-4.md`): the fork's own three commands
+    (`orcaext_list`, `orcaext_set`, `object_features`, in a place called "This fork") and acting
+    arguments on `object_cut` (shape/size/through/depth/split_disconnected), `object_split`
+    (parts/one_object) and `part_boolean` (source/tool/operation/delete_input). Verified by hand
+    over the endpoint; `tools/mcp/test-entries/fork.md` exists, `test_fork.py` does not.
 
 - **CUT-4 — Split the parts of a cut result that do not touch each other** (merged 2026-11-26 on the
   user's confirmation after testing, `439bb6edbf`, patch `91_CUT-4.patch`, notes `notes/CUT-4.md`,

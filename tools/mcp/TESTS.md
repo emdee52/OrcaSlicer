@@ -273,6 +273,7 @@ one `| [Area](test-entries/<file>.md) |` row per area, unindented, with no comme
 | [Gizmos and canvas input](test-entries/gizmos.md) |
 | [GUI automation tools](test-entries/gui_tools.md) |
 | [Commands, preferences, installs and plugins](test-entries/commands.md) |
+| [This fork's own commands](test-entries/fork.md) |
 | [Windows, views, printers and web pages](test-entries/windows_web.md) |
 | [Runtime, command line and harness](test-entries/runtime.md) |
 | [Design tab](test-entries/design.md) |
