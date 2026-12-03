@@ -330,6 +330,14 @@ Support Zones, whose private widget copies were consolidated on top of it
 (`porting/notes/SU-5-widgets.md`). Use `ui_screenshot` (UI-2) for any further panel work: a gizmo panel
 is ImGui drawn into the GL canvas and nothing else can look at it.
 
+**WEB-1 (web client over upstream MCP) has a verified P0 but no product code.** The spike
+confirmed the whole feature needs no C++: the browser drives the real app through upstream's MCP
+(138 tools, token, loopback), and everything - settings, slice, export, gizmos, painting - works
+with the window minimized. Two facts shape the build: screenshots need `window_set {state:"normal"}`
+first, and painting is camera-relative (`view_set` before strokes). Remaining work is a sidecar
+(proxy + upload + files + allowlist) and an SPA; scope, measurements and recipes are in
+`porting/notes/WEB-1.md`, branch `port/WEB-1`.
+
 What is actually left, in priority order:
 
 0. **The 2026-11-08 sync is merged** (`ee12996678`, on `port/integration` and pushed). Still open:

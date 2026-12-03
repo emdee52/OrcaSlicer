@@ -1,0 +1,129 @@
+# WEB-1 - Self-hosted web client over upstream MCP
+
+Status: **P0 done** (feasibility verified against the merged build). No product code yet.
+
+Goal: one OrcaSlicer on the host, reachable from any browser on the LAN, with the same
+settings, gizmos and painting as the desktop app, and the same G-code. Upstream's MCP server
+does the work; ours is a client and a proxy.
+
+## Architecture (as verified)
+
+```
+browser (SPA)  ->  sidecar on the host  ->  127.0.0.1:13619/mcp  (upstream MCP, bearer token)
+                        |                            |
+                        |                            +-> the running OrcaSlicer (real engine, real state)
+                        +-> upload dir (project_import by absolute path)
+                        +-> export dir (project_export writes; sidecar serves the files)
+```
+
+The browser **never owns project state**. It reads and edits the host's `Model`/`PrintConfig`
+through commands, so G-code parity is structural, not a second implementation.
+
+Why not the in-app route the earlier plan assumed: after the 2026-12-02 sync the fork's
+`OrcaMCP` is gone; upstream's server is loopback-only with a token, and every earlier "new
+command" we planned now already exists:
+
+| Planned (pre-sync) | Exists now |
+|---|---|
+| `get_object_mesh` | `project_export {format: "drc"}` (Draco, `per_object`) / `stl` |
+| `get_config_schema_full` | `settings_get`/`settings_list` meta: `label`, `unit`, `min`, `max`, `mode`, `category`, `where`, `description` |
+| `paint_facets` / `get_painted_facets` | `object_paint {type}` + `mouse_gesture`; `object_list {detail}` reports painted facets |
+| `set_configs_batch` | `settings_set` |
+| token/allowlist in `HttpServer` | upstream token + loopback; the sidecar terminates LAN and injects the token |
+
+So: **zero C++ for this feature.** New work is a sidecar and a web client, both outside `src/`.
+
+## P0 evidence (this build, 2026-12-03)
+
+Build: `build/src/Release/orca-slicer.exe` + `OrcaSlicer.dll` 12-03 00:32, MCP-4 merged.
+Server: `http://127.0.0.1:13619/mcp`, 138 tools, token in `<datadir>/mcp/token`,
+discovery in `<datadir>/mcp/server.json` (`pid`, `port`, `token`, `url`, `version`).
+A plain `POST tools/list` with `Authorization: Bearer <token>` from PowerShell returns 138
+tools: the sidecar's proxy path works.
+
+Measured on a 1080x1872 display, window maximized (canvas 586 px wide):
+
+| Call | Result |
+|---|---|
+| `app_state` | 7 ms, `ready: true` |
+| `project_import` STL (614 tris) | 0-30 ms, `added: 1` |
+| `object_arrange` | ok, 1 plate |
+| `plate_slice` | reply `ok`, 15 layers, 405 s, 4.21 g |
+| `plate_slice_stats` | `summary`, `features`, `view` |
+| `project_export {format: "gcode"}` | 742,688 bytes |
+| `project_export {format: "drc", per_object: true}` | 3,899 bytes |
+| `project_export {format: "toolpaths_obj"}` | **43,473,193 bytes** for 15 layers |
+| `settings_get {keys:["layer_height"]}` | label/unit/min/mode/category/where/description |
+
+`toolpaths_obj` is not a preview transport: 43 MB for a 15-layer part means gigabytes for a
+real print. Preview goes through host screenshots (below) or client-side G-code parsing.
+
+## Minimized window (the P0 question)
+
+Works while minimized: `object_list`, `settings_get`, `settings_set`, `plate_slice`,
+`project_export` (gcode and drc), `object_paint` (Color Painting gizmo opens), and painting
+itself via `mouse_gesture`.
+
+Does not work while minimized:
+
+- `window_screenshot {}` -> `Error: The window is minimized or hidden` (as documented).
+- `window_screenshot {target: "canvas"}` -> inconsistent: one call returned a 586x1802 image,
+  a later one failed with `Error: The 3D view did not draw a frame`.
+
+Recipe that works: `window_set {state: "normal"}` (restores without needing focus), capture
+(canvas 586x1802, whole window 1080x1872), then `window_set {state: "maximized"}` to put it
+back. Not verified whether the window may stay *behind* another app; WGC + `PrintWindow`
+suggest yes, but that was not exercised.
+
+## Painting (colour + supports)
+
+`object_paint {type: "color", object: 0}` opens the gizmo; the panel is normal ImGui items and
+is fully addressable (`cursor_radius` slider, `Circle`/`Sphere`/`Triangle`/`Fill` tools, the
+four filament buttons, `Done`, `Erase all`).
+
+`mouse_gesture` with a model point paints:
+
+- `at: {object: 0, spot: "top"}` + `action: "click"` -> `painted.mmu = {"1": 442}` facets.
+- `action: "drag"` with `to: [360, 480]` and `waypoints: [[320, 480]]` (logical pixels) -> 12,667 facets.
+- `to: {object: 0, spot: "top"}` also accepted (degenerate drag).
+
+Caveat, measured: the surface check is **camera-relative**. With `view_set {camera: "bottom"}`,
+a top-face click is refused: `a nearer surface of the same part is in front of the point`. So
+the SPA must push its camera with `view_set` before strokes, and only one client can paint at
+a time. `spot` is camera-independent for choosing the point; the check is what changes.
+
+## Dialogs the sidecar must automate
+
+- `project_new` asks "save before continuing?" unless called with
+  `{discard_changes: true, silent: true}`.
+- A malformed STL (`tests/data/test_stl/ASCII/20mmbox-CR.stl`) opens **two** dialogs
+  ("does not contain any geometry data", "Loading of a model file failed") and then fails the
+  job with `nothing_loaded`. `dialog_answer {button: "OK"}` answers the topmost; the `dialog`
+  argument is an object, not a title string.
+- A STEP (`tests/data/named_single_body.step`) imported with **no** dialog. Other STEPs can
+  ask for mesh options, so the sidecar needs a `dialog_auto_answer` rule, not just per-call
+  handling.
+- `project_export` quirks: `gcode` refuses until the plate is sliced
+  (`plate_not_sliced`); `per_object` needs the target folder to exist and refuses `overwrite`
+  ("plates and overwrite go with one file").
+
+## Risks to carry into P1
+
+1. **Command surface is three weeks old.** Names and reply shapes can move under us. Keep every
+   command name in one adapter module and diff against `docs/HLSD/mcp-tools.md` after each
+   merge. This is a runtime contract, not a merge conflict.
+2. **Previews need the window restored** (not focused). If that proves too intrusive, fall back
+   to client-side G-code parsing.
+3. **Painting is camera-coupled and single-controller.** Accept one painter at a time.
+4. **The app must run.** Closed app = dead page; no queue.
+5. **Allowlist alone is weak.** The sidecar still needs its own token; it holds the MCP token
+   and never exposes it to the browser.
+
+## Next (P1)
+
+Sidecar: bind LAN, CIDR allowlist, token, `/upload`, `/files`, MCP proxy with token injection,
+dialog auto-answer rules. SPA: viewer from `project_export {format:"drc"}`, object/part tree
+(`object_list {detail}`), settings forms from `settings_get` meta, slice + stats + G-code
+download, and a preview pane that restores the window for a canvas screenshot.
+Acceptance: a part sliced entirely from a browser, G-code byte-identical to the same project
+sliced by hand in the GUI.
