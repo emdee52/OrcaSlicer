@@ -2389,8 +2389,9 @@ TEST_CASE("a plate icon name maps to its picking action and back", "[Mcp]")
     CHECK(plate_icon_action("") == -1);
     CHECK(plate_icon_name(-1).empty());
     CHECK(plate_icon_name(kPlateIconCount).empty());
-    // The actions PartPlate names, and the count its picking ids are spaced by.
-    CHECK(kPlateIconCount == int(PartPlate::GRABBER_COUNT));
+    // The actions PartPlate names are a prefix of the ids it spaces: this fork's own hover ids
+    // (snap-drag, free-Z) take the two after the last icon, so the stride is wider than the count.
+    CHECK(kPlateIconCount <= int(PartPlate::GRABBER_COUNT));
     CHECK(plate_icon_action("name") == int(PartPlate::PLATE_NAME_HOVER_ID));
     CHECK(plate_icon_action("filament_map") == int(PartPlate::PLATE_FILAMENT_MAP_ID));
     CHECK(plate_icon_action("imex_mode") == int(PartPlate::PLATE_IMEX_MODE_ID));
@@ -2400,7 +2401,7 @@ TEST_CASE("a bed picking id decodes to its plate and icon", "[Mcp]")
 {
     CHECK(plate_icon_of(0) == std::pair<int, int>{0, 0});
     CHECK(plate_icon_of(4) == std::pair<int, int>{0, plate_icon_action("lock")});
-    CHECK(plate_icon_of(23) == std::pair<int, int>{2, plate_icon_action("arrange")});
+    CHECK(plate_icon_of(2 * plate_id_stride() + plate_icon_action("arrange")) == std::pair<int, int>{2, plate_icon_action("arrange")});
     // What PartPlate::picking_id_component() registers, as the scene raycaster hands it back.
     SceneRaycaster      scene;
     const MeshRaycaster mesh(std::make_shared<const TriangleMesh>(its_make_cube(1., 1., 1.)));

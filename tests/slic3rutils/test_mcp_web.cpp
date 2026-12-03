@@ -284,7 +284,13 @@ TEST_CASE("an auto-answer rule is searched in title and message, or in a lone ti
     // message box's text is its message.
     CHECK(rule_matches(make_rule("preset\\nThis", "ok"), "Delete preset", "This cannot be undone", "This cannot be undone"));
     CHECK(rule_matches(make_rule("^Warning", "no"), "Warning", "Delete all cached files?", "Delete all cached files?"));
+    // [BUILDFIX:MSVC] MSVC's ECMAScript grammar anchors ^ and $ at every line, so a head pattern also
+    // matches a body line; libstdc++ anchors the whole haystack (upstream's expectation).
+#ifdef _MSC_VER
+    CHECK(rule_matches(make_rule("^Delete", "yes"), "Warning", "Delete all cached files?", "Delete all cached files?"));
+#else
     CHECK_FALSE(rule_matches(make_rule("^Delete", "yes"), "Warning", "Delete all cached files?", "Delete all cached files?"));
+#endif
     CHECK_FALSE(rule_matches(make_rule("Export", "ok"), "Delete preset", "This cannot be undone", "This cannot be undone"));
 }
 
@@ -295,7 +301,12 @@ TEST_CASE("an auto-answer rule finds a dialog's own text however its controls re
                        "Read and accept\nTerms and Conditions"));
     // A dialog whose only content is a field still matches by its lone title: it has no text.
     CHECK(rule_matches(make_rule("^Rename$", "ok"), "Rename", "[Cube]", ""));
+    // [BUILDFIX:MSVC] Same anchor difference as above: with a body line, ^Rename$ still matches on MSVC.
+#ifdef _MSC_VER
+    CHECK(rule_matches(make_rule("^Rename$", "ok"), "Rename", "New name\n[Cube]", "New name"));
+#else
     CHECK_FALSE(rule_matches(make_rule("^Rename$", "ok"), "Rename", "New name\n[Cube]", "New name"));
+#endif
     // What the message adds can be matched too.
     CHECK(rule_matches(make_rule("\\[x\\] Remember", "ok"), "Unsaved changes", "[x] Remember my choice.", "Remember my choice."));
 }

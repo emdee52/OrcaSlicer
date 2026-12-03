@@ -97,8 +97,9 @@ TEST_CASE("ToolbarLayout allows every item hidden", "[ToolbarLayout]")
 
 TEST_CASE("ToolbarLayout gizmo ids cover the bar without svg and simplify", "[ToolbarLayout]")
 {
-    CHECK(gizmo_ids_in_etype_order().size() == 18);
-    CHECK(stock_gizmo_bar_ids().size() == 16);
+    // 18 stock gizmos plus this fork's 8 (align_stack..tabs); svg and simplify stay off the bar.
+    CHECK(gizmo_ids_in_etype_order().size() == 26);
+    CHECK(stock_gizmo_bar_ids().size() == 24);
     CHECK(std::count(stock_gizmo_bar_ids().begin(), stock_gizmo_bar_ids().end(), "svg") == 0);
     CHECK(parse_toolbar_layout(R"({"gizmos":["simplify","move"]})").gizmos.order.front() == "move");
 }
@@ -126,6 +127,15 @@ TEST_CASE("ToolbarLayout gizmo ids follow the gizmo enum", "[ToolbarLayout]")
         {G::Assembly, "assembly"},
         {G::Simplify, "simplify"},
         {G::BrimEars, "brim_ears"},
+        // [ORCAPORT] the fork's own gizmos, in EType order after BrimEars.
+        {G::AlignStack, "align_stack"},
+        {G::SupportZones, "support_zones"},
+        {G::CounterboreBridge, "counterbore_bridge"},
+        {G::Holes, "holes"},
+        {G::EdgeDress, "edge_dress"},
+        {G::Extrude, "extrude"},
+        {G::Perforation, "perforation"},
+        {G::Tabs, "tabs"},
     };
     CHECK(ids.size() == static_cast<size_t>(G::Undefined));
     for (const auto& [type, id] : ids) {

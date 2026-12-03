@@ -1157,7 +1157,10 @@ TEST_CASE("a failure's caption hides what the call's caption hides", "[Mcp][Reco
     CHECK(caption_error("keyboard_press", {{"text", "ab"}}, "typed ab").empty());
     // As JSON quotes it inside an error that dumps the arguments.
     const json quoted = {{"values", {{"printhost_apikey", "alpha\"omega"}}}};
-    CHECK(caption_error("settings_set", quoted, R"(Unsupported value "alpha\"omega")") == "Unsupported value \"" + dots + "\"");
+    // [BUILDFIX:MSVC] A raw string that holds \" cannot sit inside CHECK: MSVC's preprocessor
+    // stringifies the expression and the escape comes out illegal (C2017). Hoist it.
+    const std::string expected = R"(Unsupported value "alpha\"omega")";
+    CHECK(caption_error("settings_set", quoted, expected) == "Unsupported value \"" + dots + "\"");
     // Masked in the whole error before it is shortened, so no start of a value is left past the cut.
     const std::string long_error = std::string(95, 'x') + " SECRETVALUE";
     const std::string masked     = shorten(caption_error("keyboard_press", {{"text", "SECRETVALUE"}}, long_error), 100);

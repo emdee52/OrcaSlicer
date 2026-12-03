@@ -1862,6 +1862,23 @@ std::string get_name_from_gizmo_etype(GLGizmosManager::EType type)
         return "Texture Displacement";
     case GLGizmosManager::EType::PaintedModifier:
         return "Painted Modifier";
+    // [ORCAPORT] this fork's gizmos, named as their panels name them
+    case GLGizmosManager::EType::AlignStack:
+        return "Align & Stack";
+    case GLGizmosManager::EType::SupportZones:
+        return "Support Zones";
+    case GLGizmosManager::EType::CounterboreBridge:
+        return "Hole walls";
+    case GLGizmosManager::EType::Holes:
+        return "Holes";
+    case GLGizmosManager::EType::EdgeDress:
+        return "Edge chamfer / fillet";
+    case GLGizmosManager::EType::Extrude:
+        return "Extrude";
+    case GLGizmosManager::EType::Perforation:
+        return "Perforations";
+    case GLGizmosManager::EType::Tabs:
+        return "Tabs";
     default:
         return "";
     }
