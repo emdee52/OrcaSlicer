@@ -24,19 +24,24 @@ GROUP = re.compile(r'new_optgroup\(L\("([^"]+)"\),\s*L"([^"]+)"')
 
 def main():
     pages, groups, bare = {}, {}, {}
+    images = ROOT / "resources" / "images"
+
+    def exists(icon):
+        return icon and icon != "empty" and (images / (icon + ".svg")).is_file()
+
     page = None
     for line in SRC.read_text(encoding="utf-8", errors="replace").splitlines():
         m = PAGE.search(line)
         if m:
             title, icon = m.group(1), m.group(2)
-            if icon and icon != "empty":
+            if exists(icon):
                 pages[title] = icon
             page = title
             continue
         m = GROUP.search(line)
         if m:
             title, icon = m.group(1), m.group(2)
-            if not icon or icon == "empty":
+            if not exists(icon):
                 continue
             groups["%s > %s" % (page, title)] = icon
             bare.setdefault(title, icon)

@@ -34,7 +34,7 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
         ".png": "image/png", ".gcode": "text/plain; charset=utf-8",
         ".3mf": "application/octet-stream", ".stl": "model/stl", ".obj": "text/plain; charset=utf-8"}
 
-ICON_NAME = re.compile(r"^(param_|custom-gcode_)[A-Za-z0-9_-]+$")
+ICON_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 
 SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
 

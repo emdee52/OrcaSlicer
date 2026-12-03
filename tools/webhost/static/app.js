@@ -48,6 +48,12 @@ const FILAMENT_VARIANT = new Set([
 ]);
 
 const icon = (kind, title) => el("span", { class: "ico " + kind, title });
+/* An icon the app ships in resources/images, served by the sidecar at /icons/<name>.svg. */
+function assetIcon(name, title, cls) {
+  const img = el("img", { class: cls || "ico", src: "/icons/" + name + ".svg", alt: "", title: title || "" });
+  img.addEventListener("error", () => img.remove());
+  return img;
+}
 
 const S = {
   app: null,  target: { type: "process", slot: 1 },
@@ -353,12 +359,15 @@ function renderPresets() {
   const printerSel = presetSelect(S.presets.printer, selPrinter);
   printerSel.addEventListener("change", () => changePreset("printer", printerSel.value));
   root.append(el("div", { class: "prow" + (S.target.type === "printer" ? " on" : "") }, [
-    el("button", { class: "plab", text: "Printer", title: "Show the printer's settings", onclick: () => setTarget("printer") }),
+    el("button", { class: "plab", title: "Show the printer's settings", onclick: () => setTarget("printer") },
+      [assetIcon("printer"), el("span", { text: "Printer" })]),
     printerSel,
-    el("button", { class: "pens", text: "✎", title: "Show the printer's settings", onclick: () => setTarget("printer") }),
+    el("button", { class: "pens", title: "Show the printer's settings", onclick: () => setTarget("printer") },
+      [assetIcon("edit", "Edit", "pico")]),
   ]));
 
   root.append(el("div", { class: "fh row" }, [
+    assetIcon("filament"),
     el("span", { text: "Filament" }),
     el("span", { class: "fspace" }),
     el("button", { class: "mini", text: "+", title: "Add a filament slot", onclick: () => addFilament() }),
@@ -383,7 +392,8 @@ function renderPresets() {
         el("small", { text: (f.ratios || []).join(" / ") + " %" + (f.broken ? " · broken" : "") }),
       ]);
       act = el("div", { class: "fact" }, [
-        el("button", { class: "pens", text: "✎", title: "Edit the mix", onclick: () => openMix(slot) }),
+        el("button", { class: "pens", title: "Edit the mix", onclick: () => openMix(slot) },
+          [assetIcon("edit", "Edit", "pico")]),
         el("button", { class: "pens", text: "×", title: "Delete the mix", onclick: () => deleteMixed(slot) }),
       ]);
     } else {
@@ -391,7 +401,8 @@ function renderPresets() {
       sel.addEventListener("change", () => changePreset("filament", sel.value, slot));
       mid = sel;
       act = el("div", { class: "fact" }, [
-        el("button", { class: "pens", text: "✎", title: "Show this filament's settings", onclick: () => setTarget("filament", slot) }),
+        el("button", { class: "pens", title: "Show this filament's settings", onclick: () => setTarget("filament", slot) },
+          [assetIcon("edit", "Edit", "pico")]),
       ]);
     }
     rows.append(el("div", { class: "filrow" + (active ? " on" : "") }, [chip, mid, act]));
@@ -404,9 +415,11 @@ function renderPresets() {
   const procSel = presetSelect(S.presets.process, selProcess);
   procSel.addEventListener("change", () => changePreset("process", procSel.value));
   root.append(el("div", { class: "prow" + (S.target.type === "process" ? " on" : "") }, [
-    el("button", { class: "plab", text: "Process", title: "Show the process's settings", onclick: () => setTarget("process") }),
+    el("button", { class: "plab", title: "Show the process's settings", onclick: () => setTarget("process") },
+      [assetIcon("process"), el("span", { text: "Process" })]),
     procSel,
-    el("button", { class: "pens", text: "✎", title: "Show the process's settings", onclick: () => setTarget("process") }),
+    el("button", { class: "pens", title: "Show the process's settings", onclick: () => setTarget("process") },
+      [assetIcon("edit", "Edit", "pico")]),
   ]));
 
   updateDeleteButton();
@@ -946,7 +959,8 @@ function settingRow(it, entry) {
   if (S.target.type === "filament" && FILAMENT_VARIANT.has(it.key)) {
     label.append(icon("nozzle", "Can be configured per nozzle type"));
   } else if (parts.length > 1) {
-    label.append(icon("extruder", "Configured per extruder (edit with T1" + (S.extruders > 1 ? "..T" + S.extruders : "") + ")"));
+    label.append(assetIcon("multi_extruder",
+      "Configured per extruder (edit with T1" + (S.extruders > 1 ? "..T" + S.extruders : "") + ")"));
   }
 
   if (meta.type === "bool") {
