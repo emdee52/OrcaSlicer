@@ -164,6 +164,24 @@ are kept in their own commits, and are dropped once the underlying toolchain is 
 | ID | Where | Why | Drop when |
 |----|-------|-----|-----------|
 | `VS17.8` | `src/libslic3r/GCode/GCodeProcessor.cpp` (`store_move_vertex`: `axis_jerk_for_preview`); `src/OrcaSlicer.cpp` (`ensure_cli_preset_bundle`, `resolve_preset`, `load_config_file`, `load_project_preset`) | MSVC 14.38 (VS 17.8) wrongly raises C3493 for a non-odr-used constant-expression enum used without capture; current MSVC, GCC and Clang accept it. Adding the enum to each capture list is a behaviour-neutral no-op. `load_project_preset` was added by the 2026-10-15 upstream sync. | Visual Studio is updated to 17.10+ (or the build uses VS 2026). Remove the extra captures and delete this row. |
+| `MSVC` (tests) | `tests/slic3rutils/test_mcp_cad.cpp` (`small` is a Windows SDK macro in `rpcndr.h`: `#define small char`), `test_mcp_recording.cpp` (a raw string holding `\"` inside `CHECK` → C2017), `test_mcp_web.cpp` (MSVC's ECMAScript `std::regex` anchors `^`/`$` per line) | Upstream's new MCP tests are written for GCC/Clang. The first two do not compile on MSVC; the third asserts libstdc++'s anchor behaviour. Marked `[BUILDFIX:MSVC]`. | Upstream makes those tests portable, or the toolchain gains conformant regex anchors and no `small` macro. |
+
+## `SLIC3R_MSVC_PDB=0` is required after the 2026-12-02 sync
+
+`libslic3r_gui` now exceeds MSVC's 4 GB static-library limit when Release objects carry `/Zi`:
+the 2026-12-02 merge took the GUI objects to 4.23 GB and the librarian stops with
+`LNK1248: image size (10063EB17) exceeds maximum allowable size (FFFFFFFF)`. Configure with
+
+```powershell
+.\build_win.bat -s --slicer-args "-DSLIC3R_MSVC_PDB=0"
+```
+
+(or `-DSLIC3R_MSVC_PDB=0` in the CMake cache) and the archive is 1.93 GB and links. The cost is
+that Release builds have no PDB, so a crash log carries addresses instead of symbols. The cache
+value persists, so a plain `-s --no-configure` rebuild keeps working. The real fix is to move the
+heaviest MCP tool sources into their own static library, as upstream already did for
+`libslic3r_automation`.
+
 
 ## GitHub Actions in this fork
 
