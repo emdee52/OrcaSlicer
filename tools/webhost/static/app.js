@@ -1094,4 +1094,44 @@ $("#mixaddrow").addEventListener("click", () => {
 $("#mixok").addEventListener("click", () => submitMix().catch((e) => status(e.message, true)));
 $("#mixcancel").addEventListener("click", () => { $("#mixdlg").hidden = true; });
 
+/* ---------- settings panel width ---------- */
+
+const SPLIT_KEY = "orcaweb.side";
+const mainEl = document.querySelector("main");
+const splitEl = $("#split");
+
+function setSideWidth(px, save = true) {
+  const max = Math.max(300, window.innerWidth - 430);
+  const w = Math.round(Math.max(280, Math.min(px, max)));
+  mainEl.style.setProperty("--side", w + "px");
+  if (save) {
+    try { localStorage.setItem(SPLIT_KEY, String(w)); } catch { /* private mode */ }
+  }
+}
+
+try {
+  const saved = Number(localStorage.getItem(SPLIT_KEY));
+  if (saved > 0) setSideWidth(saved, false);
+} catch { /* no storage */ }
+
+let dragSide = false;
+splitEl.addEventListener("pointerdown", (e) => {
+  dragSide = true;
+  document.body.classList.add("dragging");
+  try { splitEl.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+  e.preventDefault();
+});
+splitEl.addEventListener("pointermove", (e) => {
+  if (dragSide) setSideWidth(e.clientX - mainEl.getBoundingClientRect().left);
+});
+const endSideDrag = () => { dragSide = false; document.body.classList.remove("dragging"); };
+splitEl.addEventListener("pointerup", endSideDrag);
+splitEl.addEventListener("pointercancel", endSideDrag);
+splitEl.addEventListener("dblclick", () => setSideWidth(470));
+splitEl.addEventListener("keydown", (e) => {
+  const cur = parseInt(getComputedStyle(mainEl).getPropertyValue("--side"), 10) || 470;
+  if (e.key === "ArrowLeft") { setSideWidth(cur - 20); e.preventDefault(); }
+  if (e.key === "ArrowRight") { setSideWidth(cur + 20); e.preventDefault(); }
+});
+
 boot(true);
