@@ -430,81 +430,252 @@ async function afterFilamentChange() {
   await loadTarget(true);
 }
 
-/* ---------- mixed filaments ---------- */
+/* ---------- mixed filaments (Add / Edit Mixed Filament) ---------- */
 
-let mixSlot = null;
+const mix = { slot: null, comps: [], ratios: [] };
+const MIX_MAX = 3;      // the app's MAX_COMPONENTS
+const MIX_MIN = 1;      // the app's MIN_COMPONENT_RATIO, in percent
 
-function physicalSlots() {
-  return S.filaments.filter((f) => !f.mixed).map((f) => f.filament_slot);
+function physicalFilaments() {
+  return S.filaments.filter((f) => !f.mixed);
 }
 
-function mixRow(values) {
-  const [slot, pct] = values;
-  const row = el("div", { class: "mixrow" });
-  const sel = el("select");
-  for (const s of physicalSlots()) {
-    const f = S.filaments.find((x) => x.filament_slot === s);
-    sel.append(el("option", { value: String(s), text: s + " · " + (f?.preset || f?.type || "") }));
+function slotColour(slot) {
+  return S.filaments.find((f) => f.filament_slot === slot)?.colour || "#888888";
+}
+
+function slotLabel(slot) {
+  const f = S.filaments.find((x) => x.filament_slot === slot);
+  return slot + " · " + (f?.preset || f?.type || "filament");
+}
+
+function hexToRgb(h) {
+  const n = parseInt(String(h).replace("#", ""), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbToHex(r, g, b) {
+  const c = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
+  return "#" + c(r) + c(g) + c(b);
+}
+
+function blendColours(colors, weights) {
+  const total = weights.reduce((a, b) => a + b, 0) || 1;
+  let r = 0, g = 0, b = 0;
+  colors.forEach((hex, i) => {
+    const [R, G, B] = hexToRgb(hex);
+    const w = weights[i] / total;
+    r += R * w; g += G * w; b += B * w;
+  });
+  return rgbToHex(r, g, b);
+}
+
+function evenRatios(n) {
+  if (n === 2) return [50, 50];
+  return [34, 33, 33];
+}
+
+/* Whole percentages that add to 100, each at least MIX_MIN. */
+function toPercents(weights) {
+  const pct = weights.map((w) => Math.max(MIX_MIN, Math.round(w * 100)));
+  let diff = 100 - pct.reduce((a, b) => a + b, 0);
+  if (diff !== 0) {
+    let big = 0;
+    for (let i = 1; i < pct.length; i++) if (pct[i] > pct[big]) big = i;
+    pct[big] = Math.max(MIX_MIN, pct[big] + diff);
   }
-  sel.value = String(slot);
-  const num = el("input", { type: "number", min: "0", max: "100", step: "1", value: String(pct) });
-  const del = el("button", { class: "pens", text: "×", title: "Remove this component", onclick: () => { row.remove(); updateMixSum(); } });
-  row.append(sel, num, del);
-  row.addEventListener("input", updateMixSum);
-  return row;
+  return pct;
 }
 
 function openMix(slot) {
-  mixSlot = slot ?? null;
+  mix.slot = slot ?? null;
   const f = slot ? S.filaments.find((x) => x.filament_slot === slot) : null;
-  let comps = (f?.components || []).filter((c) => c > 0);
-  let ratios = f?.ratios || [];
-  const phys = physicalSlots();
+  const phys = physicalFilaments().map((x) => x.filament_slot);
   if (phys.length < 2) {
     status("a mix needs two physical filaments", true);
     return;
   }
+  let comps = (f?.components || []).filter((c) => c > 0);
+  let ratios = (f?.ratios || []).slice();
   if (comps.length < 2) {
-    comps = [phys[0], phys[1]];
+    comps = phys.slice(0, 2);
     ratios = [50, 50];
   }
-  const box = $("#mixrows");
-  box.replaceChildren();
-  comps.forEach((c, i) => box.append(mixRow([c, ratios[i] ?? 0])));
-  $("#mixTitle").textContent = slot ? "Edit mixed filament " + slot : "Add mixed filament";
+  if (comps.length > MIX_MAX) {
+    comps = comps.slice(0, MIX_MAX);
+    ratios = ratios.slice(0, MIX_MAX);
+  }
+  mix.comps = comps;
+  mix.ratios = ratios.length === comps.length ? ratios.slice() : evenRatios(comps.length);
+  $("#mixTitle").textContent = slot ? "Edit Mixed Filament" : "Add Mixed Filament";
   $("#mixok").textContent = slot ? "Save" : "Add";
-  updateMixSum();
+  renderMix();
   $("#mixdlg").hidden = false;
 }
 
-function readMix() {
-  return [...document.querySelectorAll("#mixrows .mixrow")].map((r) => [
-    Number(r.querySelector("select").value),
-    Number(r.querySelector("input").value),
-  ]);
+function renderMix() {
+  const rows = $("#mixrows");
+  rows.replaceChildren();
+  const taken = mix.comps;
+  mix.comps.forEach((slot, i) => {
+    const sel = el("select");
+    for (const f of physicalFilaments()) {
+      const s = f.filament_slot;
+      sel.append(el("option", {
+        value: String(s),
+        text: slotLabel(s),
+        disabled: s !== slot && taken.includes(s) ? "disabled" : null,
+      }));
+    }
+    sel.value = String(slot);
+    sel.addEventListener("change", () => {
+      mix.comps[i] = Number(sel.value);
+      renderMix();
+    });
+    const row = el("div", { class: "mixrow" }, [
+      el("span", { class: "mixlabel", text: "Filament " + (i + 1) }),
+      el("span", { class: "mixdot", style: "background:" + slotColour(slot) }),
+      sel,
+    ]);
+    row.append(mix.comps.length > 2
+      ? el("button", { class: "pens", text: "−", title: "Remove this filament",
+          onclick: () => { mix.comps.splice(i, 1); mix.ratios = evenRatios(mix.comps.length); renderMix(); } })
+      : el("span"));
+    rows.append(row);
+  });
+  $("#mixaddrow").disabled = mix.comps.length >= MIX_MAX;
+  refreshMixVisuals();
 }
 
-function updateMixSum() {
-  const vals = readMix();
-  const sum = vals.reduce((a, [, p]) => a + (Number.isFinite(p) ? p : 0), 0);
-  const slots = vals.map(([s]) => s);
-  const dup = new Set(slots).size !== slots.length;
-  $("#mixsum").textContent = "total " + sum + "%"
-    + (sum !== 100 ? " (needs 100)" : "") + (dup ? " · a slot repeats" : "");
-  $("#mixok").disabled = vals.length < 2 || sum !== 100 || dup;
+function mixValid() {
+  return mix.comps.length >= 2
+    && new Set(mix.comps).size === mix.comps.length
+    && mix.ratios.reduce((a, b) => a + b, 0) === 100;
+}
+
+function refreshMixVisuals() {
+  const two = mix.comps.length === 2;
+  $("#mixbar").hidden = !two;
+  $("#mixtri").hidden = two;
+  if (two) drawMixBar(); else drawMixTriangle();
+  updateMixPcts();
+  $("#mixPreview").style.background =
+    blendColours(mix.comps.map(slotColour), mix.ratios);
+  $("#mixok").disabled = !mixValid();
+}
+
+function updateMixPcts() {
+  const box = $("#mixpcts");
+  box.replaceChildren();
+  mix.comps.forEach((slot, i) => {
+    box.append(el("span", { class: "mixpct" }, [
+      el("span", { class: "mixdot", style: "background:" + slotColour(slot) }),
+      el("span", { text: "Filament " + (i + 1) + "  " + mix.ratios[i] + "%" }),
+    ]));
+  });
+}
+
+function drawMixBar() {
+  const bar = $("#mixbar");
+  const [a, b] = mix.comps.map(slotColour);
+  bar.style.background = "linear-gradient(to right, " + a + ", " + b + ")";
+  bar.replaceChildren(el("span", { class: "mixhandle", style: "left:" + mix.ratios[0] + "%" }));
+  const move = (e) => {
+    const rect = bar.getBoundingClientRect();
+    const p = Math.max(MIX_MIN, Math.min(100 - MIX_MIN,
+      Math.round(((e.clientX - rect.left) / rect.width) * 100)));
+    mix.ratios = [p, 100 - p];
+    bar.querySelector(".mixhandle").style.left = p + "%";
+    refreshMixVisuals();
+  };
+  bar.onpointerdown = (e) => { try { bar.setPointerCapture(e.pointerId); } catch {} move(e); };
+  bar.onpointermove = (e) => { if (e.buttons) move(e); };
+}
+
+/* Ternary picker: the point's barycentric weights are the three ratios, as the app's triangle. */
+function mixTriGeometry() {
+  const cv = $("#mixtri");
+  const pad = 16;
+  return {
+    cv,
+    A: { x: cv.width / 2, y: pad },
+    B: { x: pad, y: cv.height - pad },
+    C: { x: cv.width - pad, y: cv.height - pad },
+  };
+}
+
+function mixBary(x, y, A, B, C) {
+  const d = (B.y - C.y) * (A.x - C.x) + (C.x - B.x) * (A.y - C.y);
+  let wA = ((B.y - C.y) * (x - C.x) + (C.x - B.x) * (y - C.y)) / d;
+  let wB = ((C.y - A.y) * (x - C.x) + (A.x - C.x) * (y - C.y)) / d;
+  let wC = 1 - wA - wB;
+  wA = Math.max(0, wA); wB = Math.max(0, wB); wC = Math.max(0, wC);
+  const s = wA + wB + wC || 1;
+  return [wA / s, wB / s, wC / s];
+}
+
+function mixPoint(A, B, C) {
+  const w = mix.ratios.map((r) => r / 100);
+  return { x: A.x * w[0] + B.x * w[1] + C.x * w[2],
+           y: A.y * w[0] + B.y * w[1] + C.y * w[2] };
+}
+
+function drawMixTriangle() {
+  const { cv, A, B, C } = mixTriGeometry();
+  const ctx = cv.getContext("2d");
+  const cols = mix.comps.map(slotColour);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const step = 4;
+  for (let y = 0; y < cv.height; y += step) {
+    for (let x = 0; x < cv.width; x += step) {
+      const inTri = ((B.y - C.y) * (x - C.x) + (C.x - B.x) * (y - C.y)) /
+                    ((B.y - C.y) * (A.x - C.x) + (C.x - B.x) * (A.y - C.y));
+      if (inTri < 0) continue;
+      const w = mixBary(x + step / 2, y + step / 2, A, B, C);
+      ctx.fillStyle = blendColours(cols, w);
+      ctx.fillRect(x, y, step, step);
+    }
+  }
+  ctx.strokeStyle = "#4a4a4a";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(C.x, C.y); ctx.closePath();
+  ctx.stroke();
+
+  const p = mixPoint(A, B, C);
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#111111";
+  ctx.stroke();
+
+  const move = (e) => {
+    const rect = cv.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * cv.width;
+    const y = ((e.clientY - rect.top) / rect.height) * cv.height;
+    mix.ratios = toPercents(mixBary(x, y, A, B, C));
+    drawMixTriangle();
+    updateMixPcts();
+    $("#mixPreview").style.background = blendColours(mix.comps.map(slotColour), mix.ratios);
+    $("#mixok").disabled = !mixValid();
+  };
+  cv.onpointerdown = (e) => { try { cv.setPointerCapture(e.pointerId); } catch {} move(e); };
+  cv.onpointermove = (e) => { if (e.buttons) move(e); };
 }
 
 async function submitMix() {
-  const vals = readMix();
-  const components = vals.map(([s]) => s);
-  const ratios = vals.map(([, p]) => p);
-  const r = mixSlot
-    ? await call("filament_edit_mixed", { filament_slot: mixSlot, components, ratios })
+  if (!mixValid()) return;
+  const components = mix.comps.slice();
+  const ratios = mix.ratios.slice();
+  const r = mix.slot
+    ? await call("filament_edit_mixed", { filament_slot: mix.slot, components, ratios })
     : await call("filament_add_mixed", { components, ratios });
   if (r && r.status === "blocked_by_dialog") return;
   $("#mixdlg").hidden = true;
   await afterFilamentChange();
-  status(mixSlot ? "mix updated" : "mixed filament added");
+  status(mix.slot ? "mix updated" : "mixed filament added");
 }
 
 async function deleteMixed(slot) {
@@ -875,10 +1046,11 @@ $("#saveok").addEventListener("click", () => doSavePreset());
 $("#savename").addEventListener("keydown", (e) => { if (e.key === "Enter") doSavePreset(); });
 $("#predel").addEventListener("click", () => deletePreset());
 $("#mixaddrow").addEventListener("click", () => {
-  const used = readMix().map(([s]) => s);
-  const next = physicalSlots().find((s) => !used.includes(s)) ?? physicalSlots()[0];
-  $("#mixrows").append(mixRow([next, 0]));
-  updateMixSum();
+  const next = physicalFilaments().map((f) => f.filament_slot).find((s) => !mix.comps.includes(s));
+  if (next === undefined) return;
+  mix.comps.push(next);
+  mix.ratios = evenRatios(mix.comps.length);
+  renderMix();
 });
 $("#mixok").addEventListener("click", () => submitMix().catch((e) => status(e.message, true)));
 $("#mixcancel").addEventListener("click", () => { $("#mixdlg").hidden = true; });

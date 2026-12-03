@@ -149,6 +149,17 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .filname.broken span { color: var(--warn); }
 .fact { display: flex; gap: 2px; }
 .widebtn { width: 100%; }
-.mixrow { display: grid; grid-template-columns: minmax(0, 1fr) 70px 20px; gap: 6px; align-items: center; margin-bottom: 4px; }
+.mixrow { display: grid; grid-template-columns: 62px 14px minmax(0, 1fr) 20px; gap: 6px; align-items: center; margin-bottom: 5px; }
 .mixrow select, .mixrow input { background: #1b1b1b; color: var(--fg); border: 1px solid var(--line); border-radius: 3px; padding: 3px 6px; font: inherit; min-width: 0; }
 .bedrow { margin-top: 6px; }
+.mixbar[hidden], .mixtri[hidden] { display: none; }
+.mixdlg { max-width: 380px; }
+.mixhead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.mixpreview { width: 26px; height: 26px; border-radius: 4px; border: 1px solid #0007; margin-left: auto; }
+.mixlabel { color: var(--muted); font-size: 12px; }
+.mixdot { width: 12px; height: 12px; border-radius: 2px; border: 1px solid #0007; display: inline-block; flex: 0 0 auto; }
+.mixbar { position: relative; height: 24px; border-radius: 4px; border: 1px solid var(--line); margin: 10px 0 8px; cursor: ew-resize; touch-action: none; }
+.mixhandle { position: absolute; top: -3px; bottom: -3px; width: 6px; margin-left: -3px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 1px #0009; }
+.mixtri { display: block; margin: 10px auto 6px; touch-action: none; cursor: crosshair; }
+.mixpcts { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.mixpct { display: flex; align-items: center; gap: 6px; }
