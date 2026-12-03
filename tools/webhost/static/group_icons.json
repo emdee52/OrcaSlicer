@@ -159,6 +159,129 @@
   "Support > Transition layers": "param_support",
   "Support > Tree supports": "param_support_tree"
  },
+ "order": {
+  "Advanced": [
+   "Filament start G-code",
+   "Change extrusion role G-code",
+   "Filament end G-code",
+   "Plugin Configuration"
+  ],
+  "Basic information": [
+   "Advanced",
+   "Belt printer",
+   "Machine frame transforms",
+   "Plugin Configuration"
+  ],
+  "Cooling": [
+   "Cooling for specific layer",
+   "Part cooling fan",
+   "Auxiliary part cooling fan",
+   "Exhaust fan"
+  ],
+  "Dependencies": [],
+  "Extruder": [
+   "Basic information",
+   "Layer height limits",
+   "Position",
+   "Retraction",
+   "Z-Hop",
+   "Retraction when switching material"
+  ],
+  "Filament": [
+   "Basic information",
+   "Flow ratio and Pressure Advance",
+   "Print chamber temperature",
+   "Print temperature",
+   "Bed temperature",
+   "Volumetric speed limitation"
+  ],
+  "Frequent": [],
+  "General": [],
+  "Hollowing": [],
+  "Layers and perimeters": [],
+  "Machine G-code": [
+   "File header G-code",
+   "Machine start G-code",
+   "Machine end G-code",
+   "Printing by object G-code",
+   "Layer change G-code",
+   "Timelapse G-code",
+   "Clumping Detection G-code",
+   "Change filament G-code",
+   "Change extrusion role G-code",
+   "Pause G-code",
+   "Template Custom G-code"
+  ],
+  "Material printing profile": [],
+  "Motion ability": [],
+  "Multimaterial": [
+   "Prime tower",
+   "Filament for Features",
+   "Ooze prevention",
+   "Flush options",
+   "Advanced",
+   "IDEX/IQEX Configuration"
+  ],
+  "Notes": [],
+  "Others": [
+   "Skirt",
+   "Brim",
+   "Special mode",
+   "Fuzzy skin",
+   "G-code output",
+   "Change extrusion role G-code",
+   "Post-processing Scripts",
+   "Slicing Pipeline Plugin",
+   "Plugin Configuration"
+  ],
+  "Output options": [],
+  "Plate Settings": [],
+  "Quality": [
+   "Layer height",
+   "Line width",
+   "Seam",
+   "Precision",
+   "Ironing",
+   "Z contouring",
+   "Wall generator",
+   "Walls and surfaces",
+   "Bridging",
+   "Overhangs"
+  ],
+  "Setting Overrides": [
+   "Retraction",
+   "Retraction when switching material",
+   "Ironing"
+  ],
+  "Speed": [
+   "Speed definition",
+   "First layer speed",
+   "Other layers speed",
+   "Overhang speed",
+   "Travel speed",
+   "Acceleration",
+   "Junction Deviation",
+   "Jerk(XY)",
+   "Advanced"
+  ],
+  "Strength": [
+   "Walls",
+   "Top/bottom shells",
+   "Infill",
+   "Advanced"
+  ],
+  "Support": [
+   "Support",
+   "Raft",
+   "Filament for Supports",
+   "Multi material",
+   "Transition layers",
+   "Support ironing",
+   "Advanced",
+   "Tree supports"
+  ],
+  "Supports": []
+ },
  "pages": {
   "Advanced": "advanced",
   "Basic information": "custom-gcode_object-info",

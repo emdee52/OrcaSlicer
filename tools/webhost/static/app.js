@@ -926,7 +926,16 @@ function renderRows() {
     if (!groups.has(label)) groups.set(label, []);
     groups.get(label).push(it);
   }
-  for (const [label, rows] of groups) {
+  // Native group order per page, from Tab.cpp (static/group_icons.json `order`).
+  const nativeOrder = S.icons.order || {};
+  const pageSeq = PAGE_ORDER[S.target.type] || [];
+  const rank = (rows) => {
+    const it = rows[0];
+    const pi = pageSeq.indexOf(it._page);
+    const gi = (nativeOrder[it._page] || []).indexOf(it._group);
+    return (pi < 0 ? 99 : pi) * 1000 + (gi < 0 ? 999 : gi);
+  };
+  for (const [label, rows] of [...groups.entries()].sort((a, b) => rank(a[1]) - rank(b[1]))) {
     const ico = groupIcon(rows[0]._page, rows[0]._group);
     const kids = [el("i")];
     if (ico) kids.push(el("img", { class: "gico", src: "/icons/" + ico + ".svg", alt: "" }));

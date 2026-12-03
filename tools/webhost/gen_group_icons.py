@@ -24,6 +24,7 @@ GROUP = re.compile(r'new_optgroup\(L\("([^"]+)"\),\s*L"([^"]+)"')
 
 def main():
     pages, groups, bare = {}, {}, {}
+    order = {}
     images = ROOT / "resources" / "images"
 
     def exists(icon):
@@ -37,18 +38,24 @@ def main():
             if exists(icon):
                 pages[title] = icon
             page = title
+            order.setdefault(page, [])
             continue
         m = GROUP.search(line)
         if m:
             title, icon = m.group(1), m.group(2)
+            if page:
+                seq = order.setdefault(page, [])
+                if title not in seq:
+                    seq.append(title)
             if not exists(icon):
                 continue
             groups["%s > %s" % (page, title)] = icon
             bare.setdefault(title, icon)
 
-    OUT.write_text(json.dumps({"pages": pages, "groups": groups, "bare": bare},
+    OUT.write_text(json.dumps({"pages": pages, "groups": groups, "bare": bare, "order": order},
                               indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    print("wrote %s: %d pages, %d groups, %d bare" % (OUT, len(pages), len(groups), len(bare)))
+    print("wrote %s: %d pages, %d groups, %d bare, %d pages with order"
+          % (OUT, len(pages), len(groups), len(bare), len(order)))
 
 
 if __name__ == "__main__":
