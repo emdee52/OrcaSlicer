@@ -234,6 +234,9 @@ public:
 
     virtual bool is_in_editing_mode() const { return false; }
     virtual bool is_selection_rectangle_dragging() const { return false; }
+    // Whether work the gizmo started in the background has yet to show its latest result, for
+    // automation waiting for the app to settle.
+    virtual bool is_busy() const { return false; }
 
     // [ORCAPORT:UI-2] Where this panel was on the canvas in the last frame, in ImGui pixels (which
     // Orca sets to the canvas's physical size, so they are real device pixels with the origin at the

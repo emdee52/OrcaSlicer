@@ -4,6 +4,7 @@
 #include "slic3r/GUI/Camera.hpp"
 #include "slic3r/GUI/GUI_App.hpp"
 #include "slic3r/GUI/Shortcuts.hpp"
+#include "slic3r/GUI/ToolbarLayout.hpp"
 #include "slic3r/GUI/GUI_ObjectList.hpp"
 #include "slic3r/GUI/Plater.hpp"
 #include "slic3r/Utils/UndoRedo.hpp"
@@ -49,6 +50,12 @@
 #include "slic3r/GUI/Gizmos/GLGizmosCommon.hpp"
 #include <utility>
 #include <map>
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <iterator>
+#include <set>
+#include <string>
 #include <imgui.h>
 #include "slic3r/GUI/ImGuiWrapper.hpp"
 #include "slic3r/GUI/Gizmos/GLGizmoBase.hpp"
@@ -73,6 +80,7 @@
 #include "slic3r/GUI/KeyChord.hpp"
 #include "slic3r/GUI/MeshUtils.hpp"
 #include "slic3r/GUI/Selection.hpp"
+#include "slic3r/GUI/ToolbarCustomizeDialog.hpp"
 
 namespace Slic3r {
 namespace GUI {
@@ -82,6 +90,8 @@ const float GLGizmosManager::Default_Icons_Size = 40;
 #else
 const float GLGizmosManager::Default_Icons_Size = 64;
 #endif
+
+GLGizmosManager::~GLGizmosManager() = default;
 
 GLGizmosManager::GLGizmosManager(GLCanvas3D& parent)
     : m_parent(parent)
@@ -111,40 +121,97 @@ std::vector<size_t> GLGizmosManager::get_selectable_idxs() const
                 out.push_back(i);
     }
     else {
-        for (size_t i = 0; i < m_gizmos.size(); ++i)
-            if (m_gizmos[i]->is_selectable())
-                out.push_back(i);
+        for (const ToolbarBarSlot& slot : get_bar_slots())
+            if (const EType type = gizmo_type_of(slot.shown); type != Undefined)
+                out.push_back(type);
     }
     return out;
 }
 
-// [ORCAPORT:UI-1] Gizmos added by this fork. They are registered after every upstream gizmo, so a
-// single divider between the two groups keeps the toolbar readable. Keep this list in sync with the
-// registration order in the constructor.
-static bool is_orcaport_gizmo(GLGizmosManager::EType type)
+bool GLGizmosManager::is_on_toolbar(EType type) const
 {
-    switch (type) {
-    case GLGizmosManager::AlignStack:
-    case GLGizmosManager::SupportZones:
-    case GLGizmosManager::CounterboreBridge:
-    case GLGizmosManager::Holes:
-    case GLGizmosManager::EdgeDress:
-    case GLGizmosManager::Extrude:
-    case GLGizmosManager::Perforation:
-    case GLGizmosManager::Tabs:
-        return true;
-    default:
-        return false;
-    }
+    // A grouped gizmo's icon is in its group's list.
+    if (m_parent.get_canvas_type() != GLCanvas3D::CanvasAssembleView)
+        return !bar_slot_shown_for(get_bar_slots(), gizmo_id(type)).empty();
+    for (size_t idx : get_selectable_idxs())
+        if (m_gizmos[idx]->get_sprite_id() == (unsigned int) type)
+            return true;
+    return false;
 }
 
-int GLGizmosManager::divider_selectable_pos() const
+std::vector<ToolbarBarSlot> GLGizmosManager::get_bar_slots() const
 {
-    const std::vector<size_t> selectable = get_selectable_idxs();
-    for (size_t pos = 0; pos < selectable.size(); ++pos)
-        if (is_orcaport_gizmo(static_cast<EType>(m_gizmos[selectable[pos]]->get_sprite_id())))
-            return pos > 0 ? (int)pos : -1; // nothing to divide when the fork's gizmos come first
+    std::vector<std::string> ids;
+    for (const EType type : m_bar_types)
+        if (static_cast<size_t>(type) < m_gizmos.size() && m_gizmos[type]->is_selectable())
+            ids.push_back(gizmo_id(type));
+    // A slot greys like the member it shows, so it shows one that can be opened while there is one.
+    std::set<std::string> cannot_open;
+    for (const ToolbarIconGroup& group : m_groups)
+        for (const std::string& id : group.members)
+            if (const EType type = gizmo_type_of(id); type != Undefined && !m_gizmos[type]->is_activable())
+                cannot_open.insert(id);
+    return compute_bar_slots(ids, m_groups, gizmo_id(m_current), m_recent_gizmos, cannot_open);
+}
+
+int GLGizmosManager::group_of_slot(EType type) const
+{
+    if (m_groups.empty() || type == Undefined || m_parent.get_canvas_type() == GLCanvas3D::CanvasAssembleView)
+        return -1;
+    return group_of_slot(type, get_bar_slots());
+}
+
+int GLGizmosManager::group_of_slot(EType type, const std::vector<ToolbarBarSlot>& slots) const
+{
+    const std::string id = gizmo_id(type);
+    for (const ToolbarBarSlot& slot : slots)
+        if (slot.group >= 0 && slot.shown == id)
+            return slot.group;
     return -1;
+}
+
+void GLGizmosManager::close_group_list()
+{
+    m_group_pending_open = Undefined;
+    if (!m_group_popup.close())
+        return;
+    m_parent.set_as_dirty();
+    m_parent.request_extra_frame();
+}
+
+void GLGizmosManager::close_group_list_unless_at(const Vec2d& mouse_pos)
+{
+    // A press on another group's button closes this list; that button's own click then opens its list.
+    if (m_group_popup.closes_at(mouse_pos, group_of_slot(get_gizmo_from_mouse(mouse_pos))))
+        close_group_list();
+}
+
+void GLGizmosManager::set_bar_layout(const ToolbarGroupLayout& layout, const std::vector<ToolbarIconGroup>& groups)
+{
+    m_groups = groups;
+    close_group_list();
+    m_bar_types.clear();
+    for (const std::string& id : layout.order)
+        if (const EType type = gizmo_type_of(id); type != Undefined && layout.hidden.count(id) == 0)
+            m_bar_types.push_back(type);
+}
+
+bool GLGizmosManager::is_bar_item_available(EType type) const
+{
+    return static_cast<size_t>(type) >= m_gizmos.size() || m_gizmos[type]->is_selectable();
+}
+
+std::string GLGizmosManager::gizmo_id(EType type)
+{
+    const std::vector<std::string>& ids = gizmo_ids_in_etype_order();
+    return static_cast<size_t>(type) < ids.size() ? ids[type] : std::string();
+}
+
+GLGizmosManager::EType GLGizmosManager::gizmo_type_of(const std::string& id)
+{
+    const std::vector<std::string>& ids = gizmo_ids_in_etype_order();
+    const auto it = std::find(ids.begin(), ids.end(), id);
+    return it == ids.end() ? Undefined : static_cast<EType>(std::distance(ids.begin(), it));
 }
 
 //BBS: GUI refactor: GLToolbar&&Gizmo adjust
@@ -160,14 +227,10 @@ GLGizmosManager::EType GLGizmosManager::get_gizmo_from_mouse(const Vec2d &mouse_
     //float space_width = GLGizmosManager::Default_Icons_Size * wxGetApp().toolbar_icon_scale();;
     float top_x;
     if (m_parent.get_canvas_type() == GLCanvas3D::CanvasAssembleView) {
-        const float cnv_w = (float)m_parent.get_canvas_size().get_width();
-
-        top_x = 0.5f * cnv_w + 0.5f * (m_parent.get_assembly_paint_toolbar_width());
+        top_x = m_parent.get_assemble_view_gizmos_left() + border; // the icons start after the border, as in do_render_overlay()
     } else {
-        const float separator_width = m_parent.get_separator_toolbar_width();
-
         top_x = m_parent.get_main_toolbar_offset();
-        top_x += m_parent.get_main_toolbar_width() + separator_width / 2 + border;
+        top_x += m_parent.get_main_toolbar_width() + m_parent.get_separator_toolbar_width(true) + border;
     }
     float top_y = 0;
     float stride_x = m_layout.scaled_stride_x();
@@ -181,16 +244,6 @@ GLGizmosManager::EType GLGizmosManager::get_gizmo_from_mouse(const Vec2d &mouse_
 
         const std::vector<size_t> selectable = get_selectable_idxs();
 
-        // [ORCAPORT:UI-1] Skip past the in-row divider: it owns a cell of its own and is not an icon.
-        const int sep_pos = divider_selectable_pos();
-        if (sep_pos >= 0) {
-            const float sep_left  = (float)sep_pos * stride_x;
-            const float sep_width = m_layout.scaled_separator_stride_x();
-            if (x_local >= sep_left && x_local < sep_left + sep_width)
-                return Undefined;
-            if (x_local >= sep_left + sep_width)
-                x_local -= sep_width;
-        }
 
         // which icon is it on?
         int from_left = (int)(x_local / stride_x);
@@ -364,6 +417,10 @@ bool GLGizmosManager::init()
     m_hover = Undefined;
     m_highlight = std::pair<EType, bool>(Undefined, false);
 
+    assert(gizmo_ids_in_etype_order().size() == static_cast<size_t>(EType::Undefined));
+    const ToolbarLayout layout = load_toolbar_layout();
+    set_bar_layout(layout.gizmos, layout.groups);
+
     return true;
 }
 std::map<int, void *> GLGizmosManager::icon_list = {};
@@ -532,6 +589,7 @@ void GLGizmosManager::reset_all_states()
     if (! m_enabled || m_serializing || m_gizmos.empty())
         return;
 
+    close_group_list();
     const EType current = get_current_type();
     if (current != Undefined)
         // close any open gizmo
@@ -563,6 +621,22 @@ bool GLGizmosManager::open_gizmo(EType type)
     return false;
 }
 
+
+GLGizmosManager::ToolbarClick GLGizmosManager::click_toolbar_icon(EType type)
+{
+    if (m_gizmos.empty())
+        return ToolbarClick::Nothing;
+    const EType before = m_current;
+    if (type == Emboss) {
+        if (dynamic_cast<GLGizmoEmboss *>(m_gizmos[Emboss].get())->on_shortcut_key())
+            return ToolbarClick::CreationStarted;
+    } else {
+        open_gizmo(type);
+    }
+    if (m_current == type)
+        return ToolbarClick::Opened;
+    return before == type ? ToolbarClick::Closed : ToolbarClick::Nothing;
+}
 
 bool GLGizmosManager::check_gizmos_closed_except(EType type) const
 {
@@ -633,6 +707,11 @@ bool GLGizmosManager::is_running() const
     //GLGizmoBase* curr = get_current();
     //return (curr != nullptr) ? (curr->get_state() == GLGizmoBase::On) : false;
     return m_current != Undefined;
+}
+
+bool GLGizmosManager::is_busy() const
+{
+    return std::any_of(m_gizmos.begin(), m_gizmos.end(), [](const auto &g) { return g->is_busy(); });
 }
 
 bool GLGizmosManager::open_gizmo_by_shortcut(Shortcut shortcut)
@@ -813,7 +892,21 @@ void GLGizmosManager::render_overlay_input_window()
     if (!m_enabled)
         return;
 
+    // A list whose group no longer has a slot (a printer switch left it one icon on the bar) closes.
+    if (m_group_popup.is_open()) {
+        const std::vector<ToolbarBarSlot> slots = get_bar_slots();
+        if (std::none_of(slots.begin(), slots.end(), [this](const ToolbarBarSlot& slot) { return slot.group == m_group_popup.open; }))
+            close_group_list();
+    }
+
     do_render_overlay(false);
+
+    // A member picked in a group list opens after drawing, which must not change the bar it is drawing.
+    if (m_group_pending_open != Undefined) {
+        const EType type = m_group_pending_open;
+        close_group_list();
+        click_toolbar_icon(type);
+    }
 }
 
 size_t GLGizmosManager::get_overlay_state_hash() const
@@ -824,11 +917,17 @@ size_t GLGizmosManager::get_overlay_state_hash() const
     boost::hash_combine(hash, (int)m_current);
     boost::hash_combine(hash, (int)m_highlight.first);
     boost::hash_combine(hash, m_highlight.second);
+    boost::hash_combine(hash, m_group_popup.open);
+    if (!m_recent_gizmos.empty())
+        boost::hash_combine(hash, m_recent_gizmos.front());
     return hash;
 }
 
 std::string GLGizmosManager::get_tooltip() const
 {
+    // The open list already shows its group's name, so its button's tooltip would only cover it.
+    if (m_tooltip_group >= 0 && m_tooltip_group == m_group_popup.open)
+        return {};
     if (!m_tooltip.empty())
         return m_tooltip;
 
@@ -840,17 +939,18 @@ bool GLGizmosManager::on_mouse_wheel(const wxMouseEvent &evt)
 {
     bool processed = false;
 
+    // Orca: only a vertical wheel event with a direction is a step. A macOS trackpad also sends horizontal
+    // events, and events with a rotation of 0 (see ImGuiWrapper::update_mouse_data()).
+    if (evt.GetWheelAxis() != wxMOUSE_WHEEL_VERTICAL || evt.GetWheelRotation() == 0)
+        return false;
+
     if (/*m_current == SlaSupports || m_current == Hollow ||*/ m_current == FdmSupports || m_current == Seam || m_current == MmSegmentation || m_current == FuzzySkin ||
-        m_current == PaintedModifier || m_current == CounterboreBridge || m_current == BrimEars) {
+        m_current == PaintedModifier || m_current == CounterboreBridge || m_current == TextureDisplacement || m_current == BrimEars) {
         float rot = (float)evt.GetWheelRotation() / (float)evt.GetWheelDelta();
-        if (gizmo_event((rot > 0.f ? SLAGizmoEventType::MouseWheelUp : SLAGizmoEventType::MouseWheelDown), Vec2d::Zero(), evt.ShiftDown(), evt.AltDown()
-            // BBS
-#ifdef __WXOSX_MAC__
-            , evt.RawControlDown()
-#else
-            , evt.ControlDown()
-#endif
-            ))
+        // Orca: on macOS take both Cmd, which the shortcut tooltips name, and Control, which was the only
+        // key taken before. Elsewhere both are the Ctrl key.
+        const bool control_down = evt.CmdDown() || evt.RawControlDown();
+        if (gizmo_event((rot > 0.f ? SLAGizmoEventType::MouseWheelUp : SLAGizmoEventType::MouseWheelDown), Vec2d::Zero(), evt.ShiftDown(), evt.AltDown(), control_down))
             processed = true;
     }
 
@@ -905,12 +1005,25 @@ bool GLGizmosManager::gizmos_toolbar_on_mouse(const wxMouseEvent &mouse_event) {
         // mouse is above toolbar
         if (mouse_event.LeftDown() || mouse_event.LeftDClick()) {
             mc.left = true;
-            if (gizmo == Emboss) {
-                GLGizmoBase *gizmo_emboss = m_gizmos[Emboss].get();
-                dynamic_cast<GLGizmoEmboss *>(gizmo_emboss)->on_shortcut_key();
-            } else {
-                open_gizmo(gizmo);
+            if (const int group = group_of_slot(gizmo); group >= 0) {
+                // A double click toggles too: a quick reopen after closing arrives as one.
+                if (m_group_popup.open == group)
+                    close_group_list();
+                else {
+                    close_group_list();
+                    // The list opens even when none of its members can be opened now: it shows them greyed out.
+                    // The open gizmo's window sits where the list goes, so close it first.
+                    if (m_current != Undefined)
+                        open_gizmo(m_current);
+                    if (m_current == Undefined) {
+                        m_group_popup.open = group;
+                        m_parent.set_as_dirty();
+                        m_parent.request_extra_frame();
+                    }
+                }
+                return true;
             }
+            click_toolbar_icon(gizmo);
             return true;
         }
         else if (mouse_event.RightDown()) {
@@ -1008,6 +1121,11 @@ bool GLGizmosManager::on_char(wxKeyEvent& evt)
         // key ESC
         case WXK_ESCAPE:
         {
+            if (m_group_popup.is_open()) {
+                close_group_list();
+                processed = true;
+                break;
+            }
             if (m_current != Undefined) {
                 if ((m_current == Measure || m_current == Assembly) && gizmo_event(SLAGizmoEventType::Escape)) {
                     // do nothing
@@ -1338,30 +1456,6 @@ void GLGizmosManager::render_background(float left, float top, float right, floa
     }
 }
 
-void GLGizmosManager::render_toolbar_separator(float tile_left, float top_y, float tile_w, float tile_h) const
-{
-    // [ORCAPORT:UI-1] Draws seperator.svg out of the icon atlas, in its "Activable" state: that is the
-    // state the atlas tints with the toolbar's normal colour, so the divider follows the light/dark
-    // theme for free (the raw asset is #2b3436 at 50% opacity, which is invisible on a dark bar).
-    const unsigned int tex_id = m_icons_texture.get_id();
-    const int tex_width       = m_icons_texture.get_width();
-    const int tex_height      = m_icons_texture.get_height();
-    if (tex_id == 0 || tex_width <= 1 || tex_height <= 1 || m_separator_row < 0)
-        return;
-
-    const float du = (float)(tex_width - 1) / (6.0f * (float)tex_width);
-    const float dv = (float)(tex_height - 1) / (float)(std::max(1, m_icon_rows) * tex_height);
-    const float u_offset = 1.0f / (float)tex_width;
-    const float v_offset = 1.0f / (float)tex_height;
-
-    const float u_left   = u_offset;
-    const float u_right  = u_left + du - u_offset;
-    const float v_top    = v_offset + m_separator_row * dv;
-    const float v_bottom = v_top + dv - v_offset;
-
-    GLTexture::render_sub_texture(tex_id, tile_left, tile_left + tile_w, top_y - tile_h, top_y,
-                                  { { u_left, v_bottom }, { u_right, v_bottom }, { u_right, v_top }, { u_left, v_top } });
-}
 
 void GLGizmosManager::render_arrow(const GLCanvas3D& parent, EType highlighted_type) const
 {
@@ -1406,11 +1500,42 @@ void GLGizmosManager::render_arrow(const GLCanvas3D& parent, EType highlighted_t
 //when rendering, {0, 0} is at the center, {-0.5, 0.5} at the left-top
 // draw_icons selects the icon bar (GL) or the open gizmo's input window (ImGui), placed by the same
 // layout walk.
+void GLGizmosManager::render_group_list(int group, float left, float top) const
+{
+    std::vector<EType>          types;
+    std::vector<GroupPopupIcon> icons;
+    for (const ToolbarBarSlot& slot : get_bar_slots())
+        if (slot.group == group)
+            for (const std::string& id : slot.members)
+                if (const EType type = gizmo_type_of(id); type != Undefined) {
+                    types.push_back(type);
+                    icons.push_back({m_gizmos[type]->get_sprite_id(), m_gizmos[type]->is_activable(), m_gizmos[type]->get_name()});
+                }
+
+    // The bar's sprite sheet: one row per gizmo, six state columns (normal, hovered, disabled at 0, 1, 3), tiles 1 px apart.
+    GroupPopupSprites sprites{m_icons_texture.get_id(), m_icons_texture.get_width(), m_icons_texture.get_height()};
+    if (sprites.tex_width > 0 && sprites.tex_height > 0) {
+        sprites.du = static_cast<float>(sprites.tex_width - 1) / (6.0f * static_cast<float>(sprites.tex_width));
+        sprites.dv = static_cast<float>(sprites.tex_height - 1) / static_cast<float>(m_gizmos.size() * sprites.tex_height);
+    }
+    sprites.hover_column    = 1;
+    sprites.disabled_column = 3;
+    const int picked = render_group_popup("##gizmo_group_list", m_groups[static_cast<size_t>(group)].name, icons, sprites,
+                                          m_layout.scaled_icons_size(), m_parent.get_scale(), 6.0f * m_layout.scale, left, top,
+                                          static_cast<float>(m_parent.get_canvas_size().get_width()), m_group_popup);
+    if (picked >= 0)
+        m_group_pending_open = types[static_cast<size_t>(picked)];
+}
+
 void GLGizmosManager::do_render_overlay(bool draw_icons) const
 {
     const std::vector<size_t> selectable_idxs = get_selectable_idxs();
-    if (selectable_idxs.empty())
+    // With every gizmo hidden from the bar, a gizmo opened by its shortcut still gets its input window, drawn below.
+    if (selectable_idxs.empty() && (draw_icons || m_current == Undefined))
         return;
+    // The input window pass marks the group slots, computed once for all icons.
+    const std::vector<ToolbarBarSlot> group_slots = draw_icons || m_groups.empty() || m_parent.get_canvas_type() == GLCanvas3D::CanvasAssembleView ?
+                                                        std::vector<ToolbarBarSlot>() : get_bar_slots();
 
     const Size cnv_size = m_parent.get_canvas_size();
     const float cnv_w = (float)cnv_size.get_width();
@@ -1429,12 +1554,13 @@ void GLGizmosManager::do_render_overlay(bool draw_icons) const
 
     float top_x;
     if (m_parent.get_canvas_type() == GLCanvas3D::CanvasAssembleView) {
-        top_x = m_parent.get_assembly_paint_toolbar_width() * inv_cnv_w;
+        // from pixels to {-1, 1}
+        top_x = 2.0f * m_parent.get_assemble_view_gizmos_left() * inv_cnv_w - 1.0f;
     }
     else {
         //BBS: GUI refactor: GLToolbar&&Gizmo adjust
         float main_toolbar_width = (float)m_parent.get_main_toolbar_width();
-        float separator_width = (float)m_parent.get_separator_toolbar_width();
+        float separator_width = 2.0f * m_parent.get_separator_toolbar_width(true);
         //float space_width = GLGizmosManager::Default_Icons_Size * wxGetApp().toolbar_icon_scale();
         //float zoomed_top_x = 0.5f *(cnv_w + main_toolbar_width - 2 * space_width - width) * inv_zoom;
 
@@ -1464,30 +1590,15 @@ void GLGizmosManager::do_render_overlay(bool draw_icons) const
         return;
 
     const float du = (float)(tex_width - 1) / (6.0f * (float)tex_width); // 6 is the number of possible states if the icons
-    const float dv = (float)(tex_height - 1) / (float)(std::max(1, m_icon_rows) * tex_height);
+    const float dv = (float)(tex_height - 1) / (float)(m_gizmos.size() * tex_height);
 
     // tiles in the texture are spaced by 1 pixel
     const float u_offset = 1.0f / (float)tex_width;
     const float v_offset = 1.0f / (float)tex_height;
 
-    // [ORCAPORT:UI-1] in-row divider between the upstream gizmos and the fork's own
-    const int   sep_pos      = divider_selectable_pos();
-    const float sep_size_x   = 2.0f * m_layout.scaled_separator_size() * inv_cnv_w;
-    const float sep_stride_x = 2.0f * m_layout.scaled_separator_stride_x() * inv_cnv_w;
-
     bool is_render_current = false;
-    int  pos = 0;
 
     for (size_t idx : selectable_idxs) {
-        if (pos == sep_pos) {
-            if (draw_icons)
-                // seperator.svg is a 20x40 line rasterised into a square tile, so the line sits a
-                // quarter of the way into the tile: shift the tile to centre it in the divider cell.
-                render_toolbar_separator(top_x + 0.5f * sep_size_x - 0.25f * icons_size_x, top_y, icons_size_x, icons_size_y);
-            top_x += sep_stride_x;
-        }
-        ++pos;
-
         GLGizmoBase* gizmo = m_gizmos[idx].get();
         const unsigned int sprite_id = gizmo->get_sprite_id();
         // higlighted state needs to be decided first so its highlighting in every other state
@@ -1512,6 +1623,14 @@ void GLGizmosManager::do_render_overlay(bool draw_icons) const
 
             is_render_current = true;
         }
+        if (const int group = group_of_slot(static_cast<EType>(idx), group_slots); group >= 0) {
+            const float left   = 0.5f * cnv_w + 0.5f * top_x * cnv_w;
+            const float size   = m_layout.scaled_icons_size();
+            const float border = m_layout.scaled_border();
+            render_group_dots(left, border + size + 0.5f * border, size, m_group_popup.open == group, m_is_dark);
+            if (m_group_popup.open == group)
+                render_group_list(group, left, get_scaled_total_height());
+        }
         top_x += stride_x;
     }
 
@@ -1535,10 +1654,9 @@ float GLGizmosManager::get_scaled_total_width() const
 {
 //BBS: GUI refactor: to support top layout
 #if BBS_TOOLBAR_ON_TOP
-    // [ORCAPORT:UI-1] the divider cell is narrower than an icon cell, so it widens the row by
-    // separator_size + gap_x rather than by a full stride.
-    return m_layout.scale * (2.0f * m_layout.border + (float)get_selectable_idxs().size() * m_layout.stride_x() - m_layout.gap_x
-                             + (divider_selectable_pos() >= 0 ? m_layout.separator_size() + m_layout.gap_x : 0.0f));
+    // A bar with every icon hidden takes no space.
+    const size_t count = get_selectable_idxs().size();
+    return count == 0 ? 0.0f : m_layout.scale * (2.0f * m_layout.border + static_cast<float>(count) * m_layout.stride_x() - m_layout.gap_x);
 #else
     return 2.0f * m_layout.scaled_border() + m_layout.scaled_icons_size();
 #endif
@@ -1556,15 +1674,19 @@ GLGizmoBase* GLGizmosManager::get_gizmo(GLGizmosManager::EType type) const
 
 GLGizmosManager::EType GLGizmosManager::get_gizmo_from_name(const std::string& gizmo_name) const
 {
-    std::vector<size_t> selectable_idxs = get_selectable_idxs();
-    for (size_t idx = 0; idx < selectable_idxs.size(); ++idx)
-    {
-        std::string filename = m_gizmos[selectable_idxs[idx]]->get_icon_filename();
-        filename = filename.substr(0, filename.find_first_of('.'));
-        if (filename == gizmo_name)
-            return (GLGizmosManager::EType)selectable_idxs[idx];
+    for (size_t idx = 0; idx < m_gizmos.size(); ++idx) {
+        const std::string filename = m_gizmos[idx]->get_icon_filename();
+        if (filename.substr(0, filename.find_first_of('.')) != gizmo_name)
+            continue;
+        const EType type = static_cast<EType>(idx);
+        if (m_parent.get_canvas_type() == GLCanvas3D::CanvasAssembleView) {
+            const std::vector<size_t> selectable = get_selectable_idxs();
+            return std::find(selectable.begin(), selectable.end(), idx) != selectable.end() ? type : Undefined;
+        }
+        // A grouped gizmo is found at its group's button.
+        return gizmo_type_of(bar_slot_shown_for(get_bar_slots(), gizmo_id(type)));
     }
-    return GLGizmosManager::EType::Undefined;
+    return Undefined;
 }
 
 bool GLGizmosManager::generate_icons_texture()
@@ -1582,11 +1704,6 @@ bool GLGizmosManager::generate_icons_texture()
         }
     }
 
-    // [ORCAPORT:UI-1] ...and one extra row for the in-row divider, appended last so every gizmo keeps
-    // its sprite row (index == sprite_id).
-    filenames.push_back(path + "seperator.svg");
-    m_icon_rows     = (int)m_gizmos.size() + 1;
-    m_separator_row = (int)m_gizmos.size();
 
     std::vector<std::pair<int, bool>> states;
     states.push_back(std::make_pair(1, false)); // Activable
@@ -1614,12 +1731,15 @@ void GLGizmosManager::update_hover_state(const EType &type)
     if (type == Undefined) { 
         m_hover = Undefined;
         m_tooltip.clear();
+        m_tooltip_group = -1;
         return;
     }
 
     const GLGizmoBase &hovered_gizmo = *m_gizmos[type];
     m_hover = hovered_gizmo.is_activable() ? type : Undefined;    
-    m_tooltip = hovered_gizmo.get_name();
+    const int group = group_of_slot(type);
+    m_tooltip       = group >= 0 ? m_groups[static_cast<size_t>(group)].name : hovered_gizmo.get_name();
+    m_tooltip_group = group;
 }
 
 bool GLGizmosManager::activate_gizmo(EType type)
@@ -1670,6 +1790,12 @@ bool GLGizmosManager::activate_gizmo(EType type)
     }
 
     new_gizmo.register_raycasters_for_picking();
+
+    // Most recent first, each gizmo once; a group's button shows its most recent member.
+    const std::string id = gizmo_id(type);
+    m_recent_gizmos.erase(std::remove(m_recent_gizmos.begin(), m_recent_gizmos.end(), id), m_recent_gizmos.end());
+    m_recent_gizmos.insert(m_recent_gizmos.begin(), id);
+    close_group_list();
 
     // sucessful activation of gizmo
     return true;
@@ -1736,6 +1862,23 @@ std::string get_name_from_gizmo_etype(GLGizmosManager::EType type)
         return "Texture Displacement";
     case GLGizmosManager::EType::PaintedModifier:
         return "Painted Modifier";
+    // [ORCAPORT] this fork's gizmos, named as their panels name them
+    case GLGizmosManager::EType::AlignStack:
+        return "Align & Stack";
+    case GLGizmosManager::EType::SupportZones:
+        return "Support Zones";
+    case GLGizmosManager::EType::CounterboreBridge:
+        return "Hole walls";
+    case GLGizmosManager::EType::Holes:
+        return "Holes";
+    case GLGizmosManager::EType::EdgeDress:
+        return "Edge chamfer / fillet";
+    case GLGizmosManager::EType::Extrude:
+        return "Extrude";
+    case GLGizmosManager::EType::Perforation:
+        return "Perforations";
+    case GLGizmosManager::EType::Tabs:
+        return "Tabs";
     default:
         return "";
     }

@@ -1,3 +1,9 @@
+> **Superseded 2026-12-02.** Upstream OrcaSlicer ships its own MCP server (`src/slic3r/GUI/Mcp`,
+> `docs/HLSD/mcp-tools.md`, `--mcp`, port 13619), so this fork's OrcaMCP sources were removed in
+> `499d4c6642` and the agent tooling moved to upstream's commands. This file stays as the record of
+> what the port did and which of its tools still have no equivalent; see
+> `notes/UPSTREAM_SYNC_20261202.md`.
+
 # MCP-2 - OraExt introspection tools
 
 Status: ported (build clean; runtime verified). Builds on `MCP-1`.

@@ -15,7 +15,7 @@ lives in `porting/notes/<ID>.md`; this file is the map.
 7. `OrcaSlicer/porting/BUILD.md` before building
 8. `OrcaSlicer/porting/notes/UPSTREAM_SYNC_<date>.md` - the most recent upstream sync: what the
    merge changed, what it deliberately dropped, and what is still open (latest:
-   `notes/UPSTREAM_SYNC_20261119.md`)
+   `notes/UPSTREAM_SYNC_20261202.md`)
 
 Root `AGENTS.md` has the workspace mission and session protocol.
 
@@ -24,6 +24,30 @@ Root `AGENTS.md` has the workspace mission and session protocol.
 - Working branch of record: **`port/integration`** (what to build and branch from). `main` is the
   untouched upstream mirror. `origin` = `https://github.com/emdee52/OrcaSlicer.git`; `upstream`
   push is disabled.
+- **Upstream sync 2026-12-02 is on `sync/upstream-20261202`, built and tested, NOT yet merged
+  into `port/integration`** - waiting on the user's app test. Fifth mainline sync:
+  `8db30fdb30` -> `f11840579d` (508 commits, 1014 files), 15 conflicts in 33 regions. Commits
+  `499d4c6642` (retire OrcaMCP), `969de2615f` (merge), `e5c9482aef` (gizmo names + MSVC test
+  fixes). `ctest` **5004/5004**, Release builds, markers 1164 -> 1077 (paired, verifier OK), and
+  a runtime slice through upstream's MCP (100 layers, 5.93 g). Read
+  `notes/UPSTREAM_SYNC_20261202.md`. Backup ref `backup/port-integration-20261202`.
+  **Two things changed for every later session:**
+  - **OrcaMCP is gone.** Upstream ships its own MCP server (off by default, `--mcp`, port 13619,
+    `docs/HLSD/mcp-tools.md`), and `opencode.json` now runs
+    `build/src/Release/orca-slicer.exe --mcp-stdio`. The fork's 32 tools map onto upstream's
+    commands; the fork-specific ones (`list_orcaext_keys`, `get_object_features`, shape/part
+    arguments) are follow-up `port/fork-mcp-commands`. Fork gizmos are reachable through
+    `widget_list`/`widget_click` and are named on the bar.
+  - **`-DSLIC3R_MSVC_PDB=0` is required** for a Release build here (`LNK1248`, 4 GB archive
+    limit). See `BUILD.md`. The cache keeps it, so `--no-configure` rebuilds are unaffected.
+  - The fork's gizmo bar **divider is deleted**: fork gizmos join upstream's toolbar
+    hide/reorder/group model as ordinary icons.
+  - **MCP-4 is on the same branch** (`notes/MCP-4.md`): the fork's own three commands
+    (`orcaext_list`, `orcaext_set`, `object_features`, in a place called "This fork") and acting
+    arguments on `object_cut` (shape/size/through/depth/split_disconnected), `object_split`
+    (parts/one_object) and `part_boolean` (source/tool/operation/delete_input). Verified by hand
+    over the endpoint; `tools/mcp/test-entries/fork.md` exists, `test_fork.py` does not.
+
 - **CUT-4 — Split the parts of a cut result that do not touch each other** (merged 2026-11-26 on the
   user's confirmation after testing, `439bb6edbf`, patch `91_CUT-4.patch`, notes `notes/CUT-4.md`,
   branch `port/CUT-4` stays as its record). New "Split disconnected parts" checkbox in the Cut tool:

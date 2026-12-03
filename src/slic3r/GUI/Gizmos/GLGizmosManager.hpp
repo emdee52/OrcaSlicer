@@ -37,6 +37,9 @@ namespace GUI {
 
 class GLCanvas3D;
 class ClippingPlane;
+struct ToolbarGroupLayout;
+struct ToolbarBarSlot;
+struct ToolbarIconGroup;
 enum class SLAGizmoEventType : unsigned char;
 class CommonGizmosDataPool;
 //BBS: GUI refactor: add object manipulation
@@ -131,12 +134,6 @@ private:
         float scaled_gap_x() const { return scale * gap_x; }
         float scaled_stride_x() const { return scale * stride_x(); }
 
-        // [ORCAPORT:UI-1] Width of the in-row divider cell. Like GLToolbar's separators it replaces
-        // the icon of a cell, so a row with one divider is a divider narrower than the row would be
-        // without it. Half an icon matches seperator.svg (a 20x40 line in a square tile).
-        float separator_size() const { return 0.5f * icons_size; }
-        float scaled_separator_size() const { return scale * separator_size(); }
-        float scaled_separator_stride_x() const { return scale * (separator_size() + gap_x); }
 
         float stride_y() const { return icons_size + gap_y;}
 
@@ -151,28 +148,35 @@ private:
     std::vector<std::unique_ptr<GLGizmoBase>> m_gizmos;
     GLTexture m_icons_texture;
     bool m_icons_texture_dirty;
-    // [ORCAPORT:UI-1] Rows in the icon atlas: one per gizmo plus the toolbar divider. The dividers
-    // sprite is appended last, so its row is m_gizmos.size().
-    int m_icon_rows{ 0 };
-    int m_separator_row{ -1 };
     BackgroundTexture m_background_texture;
     GLTexture m_arrow_texture;
     Layout m_layout;
     EType m_current;
     EType m_hover;
     std::pair<EType, bool> m_highlight; // bool true = higlightedShown, false = highlightedHidden
+    // The gizmos the user shows on the bar, in their saved order.
+    std::vector<EType> m_bar_types;
+    // The user's gizmo groups, the open group's list, and the gizmo ids opened this session, newest first.
+    std::vector<ToolbarIconGroup> m_groups;
+    mutable GroupPopupState m_group_popup;
+    // The group whose button the tooltip names, or -1.
+    int m_tooltip_group{-1};
+    std::vector<std::string> m_recent_gizmos;
+    // Written while the list is drawn: the member clicked in it (opened after drawing).
+    mutable EType m_group_pending_open{Undefined};
 
     //BBS: GUI refactor: add object manipulation
     GizmoObjectManipulation m_object_manipulation;
 
     std::vector<size_t> get_selectable_idxs() const;
+    // The Prepare canvas's bar slots; each group with two or more icons on the bar collapses into one slot.
+    std::vector<ToolbarBarSlot> get_bar_slots() const;
+    // The group whose slot shows this gizmo, or -1 (always -1 on the Assemble canvas).
+    int group_of_slot(EType type) const;
+    int group_of_slot(EType type, const std::vector<ToolbarBarSlot>& slots) const;
+    void render_group_list(int group, float left, float top) const;
     EType get_gizmo_from_mouse(const Vec2d &mouse_pos) const;
 
-    // [ORCAPORT:UI-1] Position (in get_selectable_idxs() order) the toolbar divider is drawn before,
-    // or -1 when there is none. The fork's gizmos are appended after the upstream ones, so the
-    // divider sits between the two groups without reordering anything.
-    int divider_selectable_pos() const;
-    void render_toolbar_separator(float tile_left, float top_y, float tile_w, float tile_h) const;
 
     bool activate_gizmo(EType type);
 
@@ -253,10 +257,22 @@ public:
     };
 
     explicit GLGizmosManager(GLCanvas3D& parent);
+    ~GLGizmosManager();
 
     void switch_gizmos_icon_filename();
 
     bool init();
+
+    // Applies the user's gizmo bar order, hidden set and groups; ids that name no gizmo are ignored.
+    void set_bar_layout(const ToolbarGroupLayout& layout, const std::vector<ToolbarIconGroup>& groups);
+    void close_group_list();
+    // Closes the open group list unless the mouse is on it or on its group's button.
+    void close_group_list_unless_at(const Vec2d& mouse_pos);
+    // The stock rule only (not the user's choice): true when the gizmos are not created yet.
+    bool is_bar_item_available(EType type) const;
+    static std::string gizmo_id(EType type);
+    // The gizmo with that toolbar layout id, or Undefined.
+    static EType gizmo_type_of(const std::string& id);
 
     bool init_icon_textures();
 
@@ -306,6 +322,8 @@ public:
     bool is_enabled() const { return m_enabled; }
     // ORCA
     bool is_mouse_over_toolbar_icon(const Vec2d& mouse_pos) const { return get_gizmo_from_mouse(mouse_pos) != Undefined; }
+    // A group's list is open; no gizmo is then, as opening either closes the other.
+    bool is_group_list_open() const { return m_group_popup.is_open(); }
     void set_enabled(bool enable) { m_enabled = enable; }
 
     void set_icon_dirty() { m_icons_texture_dirty = true; }
@@ -315,6 +333,11 @@ public:
     void refresh_on_off_state();
     void reset_all_states();
     bool open_gizmo(EType type);
+    // What a left click on a gizmo's toolbar icon did.
+    enum class ToolbarClick { Nothing, Opened, Closed, CreationStarted };
+    // Does what that click does: the Text gizmo starts creating a text part when no text is
+    // selected (the creation job opens the gizmo), the others open or close.
+    ToolbarClick click_toolbar_icon(EType type);
     bool check_gizmos_closed_except(EType) const;
 
     void set_hover_id(int id);
@@ -333,6 +356,10 @@ public:
     EType get_gizmo_from_name(const std::string& gizmo_name) const;
 
     bool is_running() const;
+    // Whether this canvas's gizmo toolbar shows an icon for `type`, on the bar or in a group's list.
+    bool is_on_toolbar(EType type) const;
+    // Whether any gizmo still works in the background, see GLGizmoBase::is_busy().
+    bool is_busy() const;
     // Opens the gizmo bound to a Plater-context shortcut; false when no gizmo has it or it cannot open now.
     bool open_gizmo_by_shortcut(Shortcut shortcut);
     // Lets the current gizmo consume one of its own actions bound to a shortcut; false when it has none.
@@ -414,6 +441,8 @@ private:
     void update_hover_state(const EType &type);
     bool grabber_contains_mouse() const;
 };
+
+std::string get_name_from_gizmo_etype(GLGizmosManager::EType type);
 
 } // namespace GUI
 } // namespace Slic3r

@@ -73,31 +73,38 @@ $env:CMAKE_TLS_VERIFY = "0"   # mandatory here: Schannel revocation checking is 
 The binary is `build/src/Release/orca-slicer.exe`. Kill a running slicer before rebuilding
 (it holds the DLL and causes `LNK1104`). `build_win.bat -h` documents every flag.
 
-## MCP server - live backend access (69 tools)
+## MCP server - live backend access (upstream's, ~140 commands)
 
-This fork ships an embedded MCP server (ported as `MCP-1`, extended by `MCP-2`) so you can
-drive and inspect the *running* slicer instead of guessing from screenshots - load/slice/
-export, read and write config, read warnings and logs, and read this fork's own feature state.
+Since the 2026-12-02 upstream sync the MCP server is **upstream OrcaSlicer's own**, not this
+fork's port (`MCP-1`/`MCP-2` retired; the fork's `OrcaMCP` sources are gone). Design:
+`docs/HLSD/mcp-server.md`; the command reference is `docs/HLSD/mcp-tools.md`; the launch script
+and its tests are `tools/mcp/` (`README.md`, `TESTS.md`).
 
-- `opencode.json` registers it as the `orca-slicer` MCP server via
-  `scripts/orcamcp-bridge.py`. A session started in `OrcaSlicer/` gets the tools
-  automatically; `start_orca` launches the app with `ORCA_EXT_MCP=1`. Restart opencode after
-  changing the config.
-- Opt-in: app key `orca_ext_mcp` (Preferences -> "Enable MCP server") or env `ORCA_EXT_MCP=1`.
-  Off by default, so a normal launch is unchanged.
-- Endpoint `http://localhost:13618/mcp` (JSON-RPC 2.0). The app must be running (the bridge can
-  start it); slicing runs inside the app, so the UI is busy while a slice is in progress.
+- `opencode.json` registers it as the `orca-slicer` MCP server, running the built app with
+  `--mcp-stdio` (upstream's stdio bridge). The app must be running with `--mcp`; launch it as
+  `build\src\Release\orca-slicer.exe --mcp`, and it writes `<datadir>\mcp\server.json` (port
+  13619 + token) that the bridge reads. Restart opencode after changing the config.
+- Opt-in: `--mcp` on the command line, or the Preferences toggle. Off by default, so a normal
+  launch is unchanged.
+- Slicing runs inside the app, so the UI is busy while a slice is in progress; `app_wait` and the
+  `job` in a reply are how you follow it.
 
-Use it while building features:
+Use it while building features - the workflow, in upstream's words: `app_state` (ready? which
+presets, plates, dialogs?) -> act -> check with `object_list`, `plate_list`, `settings_get`,
+`plate_slice`'s reply or `plate_slice_stats`.
 
-- **Inspect:** `get_scene_info`, `get_object_info`, `get_object_config`, `get_filaments`,
-  `get_print_estimate`, `get_valid_config_keys`.
-- **Drive a slice:** `load_model` -> `arrange_objects` -> `apply_config` / `set_object_config`
-  -> `slice_all` -> `get_slicing_status` -> `export_gcode` -> `render_plate_view`.
-- **Debug:** `active_warnings` (on most responses), `get_log_tail`, `get_suppressed_dialogs`.
-- **This fork's features:** `list_orcaext_keys` (every OraExt key with current + default value),
-  `get_object_features` (per-volume paint flags and Support Zones), `get_app_preferences` /
-  `set_app_preference`.
+- **Inspect:** `object_list`, `settings_get`, `settings_list`, `plate_list`, `filament_list`,
+  `preferences_get`, `app_state`.
+- **Drive a slice:** `project_import` -> `object_arrange` -> `settings_set` / `project_set_settings`
+  -> `plate_slice` -> `project_export` -> `window_screenshot`.
+- **Debug:** `app_log`, `app_state.notifications`, `dialog_answer` / `dialog_auto_answer`.
+- **The fork's own gizmos** (no dedicated commands yet): `widget_list` lists the 3D toolbar's
+  gizmos and their ImGui panels; `widget_click {target: {gizmo: "Perforations"}}` opens one and
+  `widget_set_value` / `widget_click` drive its panel. `object_cut`, `part_boolean` and
+  `object_split` cover the stock operations.
+- **OraExt state** has no upstream equivalent yet: reading every OraExt key and a volume's paint
+  features is the `port/fork-mcp-commands` follow-up (`list_orcaext_keys`,
+  `get_object_features`).
 
 It is a verification aid, not a substitute for tests - for behavior changes still add/run a
 Catch2 test per the rules above.

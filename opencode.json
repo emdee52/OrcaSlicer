@@ -4,7 +4,7 @@
   "mcp": {
     "orca-slicer": {
       "type": "local",
-      "command": ["python", "scripts/orcamcp-bridge.py"],
+      "command": ["build/src/Release/orca-slicer.exe", "--mcp-stdio"],
       "enabled": true
     }
   }
