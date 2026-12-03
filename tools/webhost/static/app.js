@@ -592,6 +592,14 @@ function renderRows() {
   }
 }
 
+/* The entry a setting edits for the extruder picked in the strip. meta.active is the app's
+   own map from extruder to variant index (e.g. [1,3,5,7] for 4 extruders on High Flow). */
+function variantIndex(meta, len) {
+  const active = meta && meta.active;
+  const i = active && active.length ? active[Math.min(S.extruder, active.length - 1)] : S.extruder;
+  return Math.max(0, Math.min(i == null ? 0 : i, len - 1));
+}
+
 function settingRow(it, entry) {
   const meta = it.meta || {};
   const label = el("label", { class: "slabel" }, [el("span", { text: meta.label || it.key })]);
@@ -601,6 +609,7 @@ function settingRow(it, entry) {
   if (meta.type === "string" || meta.type === "strings") row.classList.add("wide");
   const raw = valueText(it.value);
   const parts = raw.split(",");
+  const unit = () => { if (meta.unit) cell.append(el("span", { class: "unit", text: meta.unit })); };
 
   // The app's two markers: a value per extruder, and a value per nozzle volume type.
   if (S.target.type === "filament" && FILAMENT_VARIANT.has(it.key)) {
@@ -614,6 +623,17 @@ function settingRow(it, entry) {
     input.checked = raw === "true" || raw === "1";
     input.addEventListener("change", () => onEditValue(it, input.checked, entry, row));
     cell.append(input);
+  } else if (meta.type === "bools") {
+    // One checkbox per extruder, as the app's CheckBox is bound to one index.
+    const vec = parts.slice();
+    const idx = variantIndex(meta, vec.length);
+    const input = el("input", { type: "checkbox" });
+    input.checked = vec[idx] === "1" || vec[idx] === "true";
+    input.addEventListener("change", () => {
+      vec[idx] = input.checked ? "1" : "0";
+      onEditValue(it, vec.join(","), entry, row);
+    });
+    cell.append(input);
   } else if (meta.type === "enum") {
     const input = el("select");
     const values = meta.values || [], labels = meta.labels || [];
@@ -621,29 +641,45 @@ function settingRow(it, entry) {
     input.value = raw;
     input.addEventListener("change", () => onEditValue(it, input.value, entry, row));
     cell.append(input);
-  } else if (parts.length > 1) {
-    // A value per extruder. Orca shows the field of the extruder picked in its T strip,
-    // not every value at once, so this does the same and keeps the other entries intact.
+  } else if (meta.type === "enums") {
     const vec = parts.slice();
-    const idx = Math.min(S.extruder, vec.length - 1);
-    const input = el("input", { type: "text", value: (vec[idx] || "").trim() });
+    const idx = variantIndex(meta, vec.length);
+    const input = el("select");
+    const values = meta.values && meta.values.length ? meta.values : [...new Set(vec)];
+    const labels = meta.labels || [];
+    values.forEach((v, i) => input.append(el("option", { value: v, text: labels[i] || v })));
+    input.value = vec[idx];
+    input.addEventListener("change", () => {
+      vec[idx] = input.value;
+      onEditValue(it, vec.join(","), entry, row);
+    });
+    cell.append(input);
+  } else if (parts.length > 1) {
+    // A value per extruder. The app shows the field of the extruder picked in its T strip,
+    // so this does the same and keeps every other entry intact.
+    const vec = parts.slice();
+    const idx = variantIndex(meta, vec.length);
+    const numeric = meta.type === "ints" || meta.type === "floats";
+    const input = el("input", { type: numeric ? "number" : "text", value: (vec[idx] || "").trim() });
+    if (numeric) input.setAttribute("step", meta.type === "ints" ? "1" : "any");
+    if (meta.min != null) input.setAttribute("min", String(meta.min));
     input.spellcheck = false;
     input.addEventListener("input", () => {
       vec[idx] = input.value.trim();
       onEditValue(it, vec.join(","), entry, row);
     });
     cell.append(input);
-    if (meta.unit) cell.append(el("span", { class: "unit", text: meta.unit }));
+    unit();
   } else {
-    const input = el("input", { type: "text" });
-    if (meta.type === "int" || meta.type === "float" || meta.type === "percent") {
-      input.setAttribute("inputmode", meta.type === "int" ? "numeric" : "decimal");
-    }
+    const numeric = ["int", "float", "ints", "floats"].includes(meta.type);
+    const input = el("input", { type: numeric ? "number" : "text" });
+    if (numeric) input.setAttribute("step", meta.type === "int" || meta.type === "ints" ? "1" : "any");
+    if (meta.min != null) input.setAttribute("min", String(meta.min));
     input.value = raw;
     input.spellcheck = false;
     input.addEventListener("input", () => onEditValue(it, input.value, entry, row));
     cell.append(input);
-    if (meta.unit) cell.append(el("span", { class: "unit", text: meta.unit }));
+    unit();
   }
 
   if (raw !== valueText(entry.saved.get(it.key))) {
