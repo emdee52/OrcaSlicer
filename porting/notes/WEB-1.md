@@ -352,6 +352,28 @@ one: a `width: 100%` input inside an auto-width flex box inflates the whole fiel
 default (~180px), and without `min-width: 0` the unit gets clipped. Measured after: field 110,
 input 84, `mm/s or %` 54px visible, no overflow.
 
+### P2l - section order per page is the app's (2026-12-03)
+
+`settings_list` returns settings in definition order, which interleaves groups, so the pane used to
+show whichever group happened to come first. The generator now also records each page's
+`new_optgroup` sequence (`order` in `group_icons.json`, 24 pages), and `renderRows` sorts the groups
+by it: page rank first (so cross-page search results follow the tab order), then the group's place
+on its page, unknown groups last. Verified group-by-group against `Tab.cpp` for all six process
+pages:
+
+| Page | Order |
+|---|---|
+| Quality | Layer height, Line width, Seam, Precision, Ironing, Z contouring, Wall generator, Walls and surfaces, Bridging, Overhangs |
+| Strength | Walls, Top/bottom shells, Infill, Advanced |
+| Speed | Speed definition, First layer speed, Other layers speed, Overhang speed, Travel speed, Acceleration, Junction Deviation, Jerk(XY), Advanced |
+| Support | Support, Raft, Filament for Supports, Multi material, Transition layers, Support ironing, Advanced, Tree supports |
+| Multimaterial | Prime tower, Filament for Features, Ooze prevention, Flush options, Advanced |
+| Others | Skirt, Brim, Special mode, Fuzzy skin, G-code output, Change extrusion role G-code, Post-processing Scripts, Slicing Pipeline Plugin, Plugin Configuration, Notes |
+
+"Notes" lands last because its optgroup uses the `"note"` icon with a third argument, which the
+page-order regex does not read; its position is already the right one.
+
+
 
 
 
