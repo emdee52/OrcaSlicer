@@ -50,6 +50,8 @@
 #include "slic3r/GUI/Operations/Outcome.hpp"
 #include "slic3r/GUI/Operations/PlateOps.hpp"
 #include "slic3r/GUI/Operations/ProjectOps.hpp"
+#include "libslic3r/CutUtils.hpp" // [ORCAPORT:CUT-3] CutShapeKind for a shaped cut
+#include "slic3r/GUI/Gizmos/GLGizmoMeshBoolean.hpp" // [ORCAPORT:MCP-4] the acting Mesh Boolean
 #include "slic3r/GUI/PartPlate.hpp"
 #include "slic3r/GUI/Plater.hpp"
 #include "slic3r/GUI/Selection.hpp"
@@ -1301,6 +1303,65 @@ AppActionRunResult split_command(const json& args)
     return menu_reply(reply);
 }
 
+// [ORCAPORT:MB-4] [ORCAPORT:MB-5] object_split from the fork's selected-parts arguments: the named parts (indices into
+// the object's volumes, as object_list gives them) move into their own objects, or with one_object into one new object.
+// The work is the object list's own actions, so the list, the selection and the undo step are the GUI's.
+AppActionRunResult split_parts_from_args(const json& args)
+{
+    Plater&                     plater   = ui_plater();
+    Model&                      model    = plater.model();
+    ObjectList*                 obj_list = wxGetApp().obj_list();
+    if (obj_list == nullptr)
+        return menu_info(Ops::Refusal{Ops::RefusalKind::Precondition, "no_object_list", L("The object list is not built.")});
+    const Ops::Outcome<Targets> found = names_targets(args) ? resolve_targets(model, nullptr, args, kObjects, true) :
+                                                              listed_rows(itObject);
+    if (!found)
+        return menu_info(found.refusal());
+    const int oi = found.value().objects.front();
+    if (oi < 0 || oi >= int(model.objects.size()))
+        return menu_info(Ops::Refusal{Ops::RefusalKind::Precondition, "no_such_object", L("The call names no object that exists.")});
+    ModelObject* object = model.objects[std::size_t(oi)];
+
+    std::vector<ObjectVolumeID> rows;
+    for (const json& part : args.at("parts")) {
+        const int idx = part.get<int>();
+        if (idx < 0 || idx >= int(object->volumes.size()))
+            return menu_info(Ops::Refusal{Ops::RefusalKind::Precondition, "no_such_part", L("A parts index is not a volume of the object.")});
+        rows.push_back({object, object->volumes[std::size_t(idx)]});
+    }
+    if (rows.empty())
+        return menu_info(Ops::Refusal{Ops::RefusalKind::Precondition, "no_parts", L("parts names no part to split off.")});
+
+    const bool one_object = args.value("one_object", false);
+    if (one_object ? !obj_list->can_split_selected_volumes_to_object() : !obj_list->can_split_selected_parts())
+        return menu_info(Ops::Refusal{Ops::RefusalKind::Precondition, "bad_parts", one_object ?
+            L("These parts cannot move into one object: at least one volume must stay, and a cut object has none to give.") :
+            L("These parts cannot be split off one by one: give two or more model parts of one object, at least one of which "
+              "stays, and use one_object for a single part.")});
+
+    const int objects_before = int(model.objects.size());
+    // Selecting part rows in instance mode asks about the conflicting selection, which would block the call, so the list
+    // is put in part mode first.
+    obj_list->set_selection_mode(ObjectList::SELECTION_MODE::smVolume);
+    obj_list->select_items(rows);
+    if (one_object)
+        obj_list->split_selected_volumes_to_object();
+    else
+        obj_list->split_selected_parts();
+    plater.update();
+
+    json objects = json::array();
+    for (int index = objects_before; index < int(model.objects.size()); ++index)
+        objects.push_back({{"index", index}, {"name", model.objects[std::size_t(index)]->name}});
+    json reply;
+    reply["objects"]      = std::move(objects);
+    reply["source"]       = oi;
+    reply["parts"]        = int(rows.size());
+    reply["one_object"]   = one_object;
+    reply["object_count"] = int(model.objects.size());
+    return menu_reply(reply);
+}
+
 // object_assemble: the objects the call names, else the object and instance rows selected in the object list, which
 // the Assemble menu item merged. The menu item told a selection of fewer than two, or of parts, as information, and a cut object as
 // an error.
@@ -1823,17 +1884,29 @@ void register_object_menu_commands(CommandCatalog& catalog)
         "height, false lets them drop), and without it the call is refused (`auto_drop_question`); with only an action's "
         "arguments Split asks it (`blocked_by_dialog`). One undo step. Reply: the new objects (objects) or the parts the "
         "part became (parts), with their indices afterwards, and `object_count`.",
-        with_targets(object_schema({{"into", enum_prop({"objects", "parts"}, "Separate objects, or parts of the object.")},
+        with_targets(object_schema({{"into", enum_prop({"objects", "parts"}, "Separate objects, or parts of the object. "
+                                                                           "Not with parts.")},
                                     {"keep_z", prop("boolean", "Into objects, the answer to the question whether pieces that would "
                                                                "float above the bed keep their height: `true` keeps it, `false` "
-                                                               "lets them drop.")}},
-                                   {"into"}),
+                                                               "lets them drop.")},
+                                    // [ORCAPORT:MB-4] [ORCAPORT:MB-5] split selected parts instead of the whole object
+                                    {"parts", array_prop({{"type", "integer"}},
+                                                         "Instead of splitting the whole object: the volumes to move out, as "
+                                                         "`object_list` numbers them. Each becomes its own object, or with "
+                                                         "`one_object` one new object. One or more, and at least one volume must "
+                                                         "stay in the source.")},
+                                    {"one_object", prop("boolean", "With parts: move them into ONE new object instead of one "
+                                                                   "object each; any volume type, negatives and modifiers "
+                                                                   "included.")}}),
                      kObjects, true),
         json::array({action("obj_split_objects", L("Split to Objects"), object_section, "menu_split_objects", {{"into", "objects"}},
                             "Split the selected object into separate objects."),
                      action("obj_split_parts", L("Split to Parts"), object_section, "menu_split_parts", {{"into", "parts"}},
                             "Split the selected object into parts.")}),
-        split_command);
+        // [ORCAPORT:MB-4] [ORCAPORT:MB-5] the fork's selected-parts split, else Split's own menu command
+        [](const json& args) {
+            return args.contains("parts") || args.contains("one_object") ? split_parts_from_args(args) : split_command(args);
+        });
     split.input_schema = with_silent(std::move(split.input_schema), person_forms(split));
     catalog.add(reaching({"split_object"}, with_target_ids(std::move(split))));
 
@@ -2565,10 +2638,37 @@ json cut_from_args(const json& args)
     if (args.contains("lower") && !op.keep_lower)
         throw ToolFailure("lower places the lower piece, but the lower piece is not kept (keep \"upper\").");
     op.to_parts = args.value("to_parts", false);
+    // [ORCAPORT:CUT-4] the fork's "Split disconnected parts", for a plane cut and a shaped one alike
+    op.split_disconnected = args.value("split_disconnected", false);
     if (op.to_parts && keep != "both")
         throw ToolFailure("to_parts keeps both pieces, as two parts of one object; leave keep out.");
     if (op.to_parts && (args.contains("upper") || args.contains("lower")))
         throw ToolFailure("to_parts places no piece: both stay as cut; leave upper and lower out.");
+    // [ORCAPORT:CUT-3] A shaped cut: the plane still places the cutter, so z or plane is required as above; the prism
+    // cuts through or to a depth instead of splitting the object.
+    if (args.contains("shape")) {
+        const std::string profile = args["shape"].get<std::string>();
+        if (profile == "circle")
+            op.shape = int(CutShapeKind::Circle);
+        else if (profile == "square")
+            op.shape = int(CutShapeKind::Square);
+        else if (profile == "hexagon")
+            op.shape = int(CutShapeKind::Hexagon);
+        else
+            throw ToolFailure("shape is circle, square or hexagon.");
+        if (!args.contains("size"))
+            throw ToolFailure("A shaped cut needs size, in mm.");
+        op.shape_size    = args["size"].get<float>();
+        op.shape_through = args.value("through", true);
+        if (args.contains("depth"))
+            op.shape_depth = args["depth"].get<float>();
+        if (args.contains("upper") && args["upper"].get<std::string>() == "place_on_cut")
+            throw ToolFailure("A shaped cut places no piece on its cut face: give as_cut or flip.");
+        if (args.contains("lower") && args["lower"].get<std::string>() == "place_on_cut")
+            throw ToolFailure("A shaped cut places no piece on its cut face: give as_cut or flip.");
+    } else if (args.contains("size") || args.contains("through") || args.contains("depth")) {
+        throw ToolFailure("size, through and depth go with shape.");
+    }
     if (args.contains("upper"))
         op.upper = placement(args["upper"].get<std::string>());
     if (args.contains("lower"))
@@ -2597,6 +2697,48 @@ json cut_from_args(const json& args)
             reply["pieces"].push_back(piece(model, index));
     }
     return reply;
+}
+
+// [ORCAPORT:MCP-4] part_boolean from its acting arguments: the two parts, the operation and Delete input, run through the
+// gizmo's own perform_operation(), so MB-1's report of what the boolean actually did comes back with the call.
+json boolean_from_args(const json& args)
+{
+    Plater&     plater = ui_plater();
+    const json  opened = open_on(args, EType::MeshBoolean, {kObjects, true, one_instance});
+    GLCanvas3D& canvas = *plater.get_view3D_canvas3D();
+    auto*       gizmo  = dynamic_cast<GLGizmoMeshBoolean*>(canvas.get_gizmos_manager().get_gizmo(EType::MeshBoolean));
+    if (gizmo == nullptr)
+        throw ToolFailure("The Mesh Boolean gizmo did not open on the object.");
+    if (!args.contains("source") || !args.contains("tool"))
+        throw ToolFailure("A boolean from arguments needs source and tool: the two parts' indices.");
+    const int src  = args["source"].get<int>();
+    const int tool = args["tool"].get<int>();
+    if (src == tool)
+        throw ToolFailure("source and tool are the same part.");
+    if (!gizmo->pick_volume_index(src, false))
+        throw ToolFailure("source is not a part the gizmo can pick.");
+    if (!gizmo->pick_volume_index(tool, true))
+        throw ToolFailure("tool is not a part the gizmo can pick.");
+    const std::string operation = args.value("operation", std::string("difference"));
+    if (operation == "union")
+        gizmo->set_operation(MeshBooleanOperation::Union);
+    else if (operation == "difference")
+        gizmo->set_operation(MeshBooleanOperation::Difference);
+    else if (operation == "intersection")
+        gizmo->set_operation(MeshBooleanOperation::Intersection);
+    else
+        throw ToolFailure("operation is union, difference or intersection.");
+    if (args.contains("delete_input"))
+        gizmo->set_delete_input(args["delete_input"].get<bool>());
+    gizmo->perform_operation();
+    const GLGizmoMeshBoolean::Outcome& outcome = gizmo->last_outcome();
+    json                               out{{"performed", outcome.performed},       {"no_op", outcome.no_op},
+                    {"triangles_in", outcome.triangles_in}, {"triangles_out", outcome.triangles_out},
+                    {"volumes_before", outcome.volumes_before}, {"volumes_after", outcome.volumes_after},
+                    {"operation", operation}};
+    if (!outcome.message.empty())
+        out["message"] = outcome.message;
+    return out;
 }
 
 // object_lay_on_face from its acting arguments.
@@ -2668,8 +2810,9 @@ const std::vector<std::string>& gizmo_acting_args(const std::string& command)
 {
     // The gizmo commands' acting arguments: a call with any of them does the job and opens no gizmo.
     static const std::map<std::string, std::vector<std::string>> acting{
-        {"object_paint", {}}, {"object_measure", {}}, {"object_simplify", {}}, {"part_boolean", {}},
-        {"object_cut", {"z", "plane", "keep", "upper", "lower", "to_parts"}},
+        {"object_paint", {}}, {"object_measure", {}}, {"object_simplify", {}},
+        {"part_boolean", {"source", "tool", "operation", "delete_input"}},
+        {"object_cut", {"z", "plane", "keep", "upper", "lower", "to_parts", "shape", "size", "through", "depth", "split_disconnected"}},
         {"object_lay_on_face", {"normal", "frame"}},
         {"object_set_brim_ears", {"points", "clear"}}};
     static const std::vector<std::string> none;
@@ -3220,15 +3363,38 @@ void register_object_tools(CommandCatalog& catalog)
             {"title": "Simplify object 0, an object of one part", "calls": [{"tool": "object_simplify", "args": {"object": 0}}]},
             {"title": "Simplify part 1 of object 2", "calls": [{"tool": "object_simplify", "args": {"object": 2, "part": 1}}]}])json")));
 
-    catalog.add(gizmo_command(
+    // [ORCAPORT:MCP-4] part_boolean acts from its arguments (the two parts, the operation and Delete input), or opens the
+    // gizmo as it did before; the reply is MB-1's report of what the boolean actually did.
+    catalog.add(reaching({"open_gizmo"}, with_target_ids(mutate_tool(
         "part_boolean", L("Mesh Boolean"),
-        "Open the Mesh Boolean gizmo on an object of two parts or more, its first instance. The operation (Union, Difference "
-        "or Intersection), the two parts and Delete input are left to the gizmo: pick each part with a `mouse_gesture` click "
-        "on a point of it the camera can see, then press the operation's button.",
-        with_targets(object_schema({}), kObjects, true), EType::MeshBoolean, {kObjects, true, one_instance},
-        json::parse(R"json([
-            {"title": "Open Mesh Boolean on object 0", "calls": [{"tool": "part_boolean", "args": {"object": 0}}]},
-            {"title": "Open Mesh Boolean on the selected object", "calls": [{"tool": "part_boolean", "args": {}}]}])json")));
+        std::string(
+            "Mesh-boolean two parts of an object, its first instance, or open the Mesh Boolean gizmo on it. Acts from "
+            "arguments: `source`, `tool`, `operation`, `delete_input`. With none of them it opens the gizmo, where the two "
+            "parts are picked with `mouse_gesture` clicks on visible points and the operation's button is pressed. source is "
+            "the part the boolean starts from and tool the other one: the cutter for a difference, the second solid for a "
+            "union or an intersection, both by their index in object_list's parts. operation is union, difference (default) "
+            "or intersection; delete_input deletes tool after it, and source too for a difference, as the gizmo's Delete "
+            "input does. A difference the kernel cannot apply is reported as `no_op`, not as success. Reply: performed, "
+            "no_op, triangles_in, triangles_out, volumes_before, volumes_after, operation, and `message` when the kernel "
+            "refused or changed nothing.") +
+            kWorkTheGizmo,
+        with_targets(object_schema(
+                         {{"source", prop("integer", "The part the boolean starts from: its index in object_list's parts.")},
+                          {"tool", prop("integer", "The other part: the cutter of a difference, or the second solid of a "
+                                                   "union or intersection.")},
+                          {"operation", enum_prop({"union", "difference", "intersection"},
+                                                  "What to do with the two parts. Default difference.")},
+                          {"delete_input", prop("boolean", "Delete tool after the operation, and source too for a difference, "
+                                                           "as the gizmo's Delete input does.")}}),
+                     kObjects, true),
+        [](const json& args, ToolContext& ctx) {
+            json out = ctx.run_ui([&] {
+                return acts(args, "part_boolean") ? boolean_from_args(args) :
+                                                    open_on(args, EType::MeshBoolean, {kObjects, true, one_instance});
+            });
+            settle(ctx);
+            return ToolResult::ok(out);
+        }))));
 
     const std::vector<std::string> placements{"as_cut", "place_on_cut", "flip"};
     json                           point  = array_prop({{"type", "number"}}, "`[x, y, z]` mm: a point of the plane, in the 3D view's coordinates.");
@@ -3248,15 +3414,36 @@ void register_object_tools(CommandCatalog& catalog)
             "step and replaces the object: its pieces go to the end of the object list, upper first, and the reply gives "
             "them as pieces [`{index, object_id, name, open_edges}`], or with `to_parts` the object and its parts. A piece with "
             "open edges is repaired by `object_fix`. Connectors, the dovetail and a cut along a contour are left to the gizmo: "
-            "open it with `object_cut` naming only the object.") +
+            "open it with `object_cut` naming only the object. "
+            // [ORCAPORT:CUT-3] shaped cut, [ORCAPORT:CUT-4] split disconnected
+            "With `shape` the plane places a prism of that profile and `size` mm, cutting a shaped hole through the object "
+            "or, with `through` false, a blind pocket `depth` mm deep on the side the object lies; a shape that misses the "
+            "object cuts nothing and says so. `split_disconnected` splits each kept piece into the parts that do not touch "
+            "each other, as the gizmo's checkbox does.") +
             kWorkTheGizmo,
         with_targets(object_schema({{"z", prop("number", "mm above the bed: cut level at this height. Not with plane.")},
                                     {"plane", std::move(plane)},
                                     {"keep", enum_prop({"both", "upper", "lower"}, "The pieces kept. Default both.")},
-                                    {"upper", enum_prop(placements, "Where the upper piece goes. Default `place_on_cut`.")},
+                                    {"upper", enum_prop(placements, "Where the upper piece goes. Default `place_on_cut`. "
+                                                                   "With shape, `as_cut` or `flip` only.")},
                                     {"lower", enum_prop(placements, "Where the lower piece goes. Default `as_cut`.")},
                                     {"to_parts", prop("boolean", "Keep both pieces as two parts of one object, as the gizmo's "
-                                                                 "Cut to parts does. Default false.")}}),
+                                                                 "Cut to parts does. Default false.")},
+                                    // [ORCAPORT:CUT-3] shaped ("cookie cutter") cut
+                                    {"shape", enum_prop({"circle", "square", "hexagon"},
+                                                        "Cut a prism of this profile, centred on the plane's point, instead of "
+                                                        "splitting the whole object: a shaped hole. Needs size. The plane still "
+                                                        "places and turns the cutter.")},
+                                    {"size", prop("number", "The shape's size in mm: a circle's diameter, a square's side, a "
+                                                            "hexagon's width across the flats. Needs shape.")},
+                                    {"through", prop("boolean", "With shape: cut all the way through (default true), or a blind "
+                                                                "pocket `depth` deep on the side the object lies.")},
+                                    {"depth", prop("number", "With shape and through false: the pocket's depth in mm. Default 5.")},
+                                    // [ORCAPORT:CUT-4]
+                                    {"split_disconnected", prop("boolean",
+                                                                "Split each kept piece into the parts that do not touch each "
+                                                                "other, as the Cut gizmo's Split disconnected parts does. "
+                                                                "Default false.")}}),
                      kObjects | kInstances, true),
         [](const json& args, ToolContext& ctx) {
             json out = ctx.run_ui([&] {
@@ -3268,7 +3455,11 @@ void register_object_tools(CommandCatalog& catalog)
     cut.examples = json::parse(R"json([
         {"title": "Cut object 0 in two, 10 mm above the bed", "calls": [{"tool": "object_cut", "args": {"object": 0, "z": 10}}]},
         {"title": "Keep the part of object 1 above a tilted plane", "calls": [
-            {"tool": "object_cut", "args": {"object": 1, "plane": {"point": [100, 100, 10], "normal": [1, 0, 1]}, "keep": "upper"}}]}])json");
+            {"tool": "object_cut", "args": {"object": 1, "plane": {"point": [100, 100, 10], "normal": [1, 0, 1]}, "keep": "upper"}}]},
+        {"title": "Punch a 6 mm circle through object 0 at 10 mm, as one object of parts", "calls": [
+            {"tool": "object_cut", "args": {"object": 0, "z": 10, "shape": "circle", "size": 6, "to_parts": true}}]},
+        {"title": "Cut object 0 at 10 mm and split each piece into its separate shells", "calls": [
+            {"tool": "object_cut", "args": {"object": 0, "z": 10, "split_disconnected": true}}]}])json");
     catalog.add(reaching({"open_gizmo", "cut_object"}, std::move(cut)));
 
     NativeCommand lay = with_target_ids(mutate_tool(

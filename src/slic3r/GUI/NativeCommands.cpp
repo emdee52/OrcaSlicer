@@ -1049,9 +1049,10 @@ constexpr const char* kPlugins         = "Plugins";
 constexpr const char* kViewAndWindows  = "View and windows";
 constexpr const char* kRecordings      = "Recordings, replays and scripts";
 constexpr const char* kDrivingTheGui   = "Driving the GUI";
+constexpr const char* kOrcaExt          = "This fork"; // [ORCAPORT:MCP-4]
 constexpr const char* kHeadingOrder[]  = {kToolsAndActions, kTheApp,     kTheProject,     kObjects,   kParts,
                                           kPlates,          kPresets,    kFilaments,      kPrinters,  kPlugins,
-                                          kViewAndWindows,  kRecordings, kDrivingTheGui};
+                                          kViewAndWindows,  kRecordings, kDrivingTheGui,  kOrcaExt};
 
 // The place a command's first word names, by that word: a name is its place, then its verb. undo and redo, shared with
 // the Design tab, have no place word: they are the app's. A preference is kept by the app, not by a preset or a
@@ -1066,7 +1067,7 @@ constexpr std::pair<const char*, const char*> kPlaceWords[] = {
     {"view", kViewAndWindows},   {"window", kViewAndWindows},  {"widget", kDrivingTheGui},
     {"keyboard", kDrivingTheGui}, {"mouse", kDrivingTheGui},   {"dialog", kDrivingTheGui},
     {"webview", kDrivingTheGui}, {"gizmo", kDrivingTheGui},    {"recording", kRecordings},
-    {"replay", kRecordings},     {"script", kRecordings}};
+    {"replay", kRecordings},     {"script", kRecordings},   {"orcaext", kOrcaExt}}; // [ORCAPORT:MCP-4]
 
 // The commands grouped apart from their first word, looked up before it: a screenshot is a recording's still, so the
 // agent's capture and the person's menu item are with the recordings, not with the windows.
@@ -1133,6 +1134,7 @@ void NativeCommands::register_all_commands(CommandCatalog& catalog, [[maybe_unus
     Mcp::register_view_tools(places);
     Mcp::register_recording_tools(places);
     Mcp::register_gui_tools(places);
+    Mcp::register_fork_tools(places); // [ORCAPORT:MCP-4]
 
     std::vector<NativeCommand> placed(places.commands().begin(), places.commands().end());
     for (NativeCommand& command : placed) {

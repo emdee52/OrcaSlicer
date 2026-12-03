@@ -87,6 +87,15 @@ struct CutObjectArgs
     // The gizmo's defaults: the upper piece laid on its cut face, the lower one as cut.
     CutPlacement upper = CutPlacement::PlaceOnCut, lower = CutPlacement::AsCut;
     bool         to_parts = false; // Cut to parts: both pieces stay, as two parts of one object, with no placement
+    // [ORCAPORT:CUT-3] A shaped ("cookie cutter") cut: `shape` is CutShapeKind as an int (-1 for a plane cut), the
+    // cutter a closed prism of `shape_size` mm through the object or, with `shape_through` off, a blind pocket
+    // `shape_depth` mm deep on the side the object is. The plane above still places and turns the cutter.
+    int   shape         = -1;
+    float shape_size    = 0.f;
+    bool  shape_through = true;
+    float shape_depth   = 5.f;
+    // [ORCAPORT:CUT-4] Split the parts of each kept piece that do not touch each other into separate parts.
+    bool split_disconnected = false;
 };
 
 // What Perform cut builds for `args`: the pieces kept and placed, KeepPaint with the keep_painting preference, and

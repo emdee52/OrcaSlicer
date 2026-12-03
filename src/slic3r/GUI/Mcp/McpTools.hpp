@@ -93,6 +93,8 @@ void register_plugin_tools(CommandCatalog& catalog);
 void register_view_tools(CommandCatalog& catalog);      // View and windows
 void register_recording_tools(CommandCatalog& catalog); // Recordings, replays and scripts
 void register_gui_tools(CommandCatalog& catalog);       // Driving the GUI
+// [ORCAPORT:MCP-4] this fork's own settings keys and per-volume paint
+void register_fork_tools(CommandCatalog& catalog);
 // Adds the source of the operations the loaded plugins offer (plugin.<plugin>.<name>), which come and go with their
 // plugins, in group Plugins: tool_call runs one by name and tool_list lists it; tools/list does not show them.
 void register_plugin_operations(CommandCatalog& catalog);

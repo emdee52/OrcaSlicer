@@ -201,6 +201,7 @@ set(SLIC3R_GUI_SOURCES
     GUI/Mcp/Tools/AppTools.cpp
     GUI/Mcp/Tools/CatalogTools.cpp
     GUI/Mcp/Tools/FilamentTools.cpp
+    GUI/Mcp/Tools/ForkTools.cpp # [ORCAPORT:MCP-4]
     GUI/Mcp/Tools/GuiTools.cpp
     GUI/Mcp/Tools/ObjectTools.cpp
     GUI/Mcp/Tools/PlateTools.cpp

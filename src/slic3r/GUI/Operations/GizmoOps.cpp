@@ -319,6 +319,16 @@ Outcome<OpenedGizmo> open_gizmo(const OpenGizmoArgs& args)
 enum_bitmask<ModelObjectCutAttribute> cut_attributes(const CutObjectArgs& args, bool keep_painting, bool has_cut_id)
 {
     using Attribute = ModelObjectCutAttribute;
+    // [ORCAPORT:CUT-4] the fork's "Split disconnected parts" checkbox, which the gizmo offers next to the keep row
+    const auto split = only_if(args.split_disconnected, Attribute::SplitDisconnectedParts);
+    // [ORCAPORT:CUT-3] A shaped cut keeps and flips pieces as a plane cut does, but places none and keeps no cut id:
+    // the prism cuts the region, it does not split the object parametrically.
+    if (args.shape >= 0)
+        return only_if(args.to_parts || args.keep_upper, Attribute::KeepUpper) |
+               only_if(args.to_parts || args.keep_lower, Attribute::KeepLower) |
+               only_if(args.to_parts, Attribute::KeepAsParts) | only_if(args.upper == CutPlacement::Flip, Attribute::FlipUpper) |
+               only_if(args.lower == CutPlacement::Flip, Attribute::FlipLower) | only_if(keep_painting, Attribute::KeepPaint) |
+               split;
     // Checking Cut to parts keeps both pieces and clears each piece's placement, which the gizmo then greys out.
     const bool placed = !args.to_parts;
     return only_if(args.to_parts || args.keep_upper, Attribute::KeepUpper) |
@@ -327,7 +337,7 @@ enum_bitmask<ModelObjectCutAttribute> cut_attributes(const CutObjectArgs& args, 
            only_if(placed && args.lower == CutPlacement::PlaceOnCut, Attribute::PlaceOnCutLower) |
            only_if(placed && args.upper == CutPlacement::Flip, Attribute::FlipUpper) |
            only_if(placed && args.lower == CutPlacement::Flip, Attribute::FlipLower) |
-           only_if(!has_cut_id, Attribute::InvalidateCutInfo) | only_if(keep_painting, Attribute::KeepPaint);
+           only_if(!has_cut_id, Attribute::InvalidateCutInfo) | only_if(keep_painting, Attribute::KeepPaint) | split;
 }
 
 std::optional<Refusal> cut_refusal(const ModelObject& object, int instance, const Vec3d& point, const Vec3d& normal,
@@ -379,6 +389,60 @@ Outcome<Targets> cut_object(const CutObjectArgs& args)
 
     // The open gizmo writes its own state to the model as it closes, so it closes before the object is read for the cut.
     close_open_gizmo();
+
+    // [ORCAPORT:CUT-3] A shaped cut: the cutter is a closed prism in cut space, sized from the object's own box so a
+    // through cut pierces it and a blind one reaches `shape_depth` into the side the object lies on.
+    if (args.shape >= 0) {
+        if (!(args.shape_size > 0.f))
+            return refusal("shape_size", L("A shaped cut needs a size above zero millimetres."));
+        if (!args.shape_through && !(args.shape_depth > 0.f))
+            return refusal("shape_depth", L("A blind shaped cut needs a depth above zero millimetres."));
+        if (!object->cut_connectors.empty())
+            return refusal("has_connectors", L("The object has cut connectors, which only the Cut gizmo cuts: cut it there."));
+        if (is_dowel_alone(*object))
+            return dowel_alone();
+
+        Plater::TakeSnapshot snapshot(&plater, _u8L("Cut by Shape"));
+        const ModelObjectCutAttributes attributes = cut_attributes(args, wxGetApp().app_config->get_bool("keep_painting"),
+                                                                   !object->cut_id.id().invalid());
+        Cut  cut(object, args.instance, cut_matrix(*object, args.instance, args.point, args.normal, sla_shift_z), attributes);
+        const BoundingBoxf3 box = object->instance_bounding_box(std::size_t(args.instance));
+        double              z0 = 0., z1 = 0.;
+        if (args.shape_through) {
+            // Far enough past the object on every side, whichever way the plane is turned.
+            double half = 0.;
+            for (int corner = 0; corner < 8; ++corner) {
+                const Vec3d at((corner & 1) ? box.max.x() : box.min.x(), (corner & 2) ? box.max.y() : box.min.y(),
+                               (corner & 4) ? box.max.z() : box.min.z());
+                half = std::max(half, (at - args.point).norm());
+            }
+            z0 = -(half + 1.);
+            z1 = half + 1.;
+        } else {
+            const double side = (box.center() - args.point).dot(args.normal) >= 0. ? 1. : -1.;
+            z0 = side > 0. ? -1. : -double(args.shape_depth);
+            z1 = side > 0. ? double(args.shape_depth) : 1.;
+        }
+        const ModelObjectPtrs& pieces =
+            cut.perform_with_shape(TriangleMesh(make_cookie_cutter(CutShapeKind(args.shape), double(args.shape_size), z0, z1)));
+        if (pieces.empty())
+            return refusal("shape_misses_object", L("The shape does not intersect the object: move it onto part of it."));
+        // As in the gizmo: a shaped cut is not a restorable parametric cut.
+        for (ModelObject* piece : pieces)
+            piece->invalidate_cut();
+        plater.apply_cut_object_to_model(std::size_t(args.object), pieces);
+        // No synchronize_model_after_cut(): a shaped cut carries no cut id to synchronize.
+
+        Targets out;
+        const int first = int(model.objects.size() - pieces.size());
+        for (int index = first; index < int(model.objects.size()); ++index)
+            out.objects.push_back(index);
+        if (args.to_parts && out.objects.size() == 1)
+            for (std::size_t part = 0; part < model.objects.back()->volumes.size(); ++part)
+                out.parts.emplace_back(out.objects.front(), int(part));
+        return out;
+    }
+
     Plater::TakeSnapshot snapshot(&plater, _u8L("Cut by Plane"));
     const ModelObjectCutAttributes attributes = cut_attributes(args, wxGetApp().app_config->get_bool("keep_painting"),
                                                                !object->cut_id.id().invalid());
