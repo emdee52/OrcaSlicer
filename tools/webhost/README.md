@@ -49,8 +49,9 @@ The browser never sees the app's MCP token. The webhost holds it and injects it.
 - Export G-code and download it.
 - Live view: the app's own 3D canvas capture (`window_screenshot target=canvas`), with
   camera buttons (`view_set`).
-- Settings: every page of Process / Printer / Filament 1, generated from `settings_list`
-  metadata (label, unit, enum labels, min) and written with `settings_set`.
+- Settings: Orca's sidebar shape - preset combos and filament chips, page tabs, group
+  headers, hover tooltips, search, Simple/Advanced/Expert, save/delete - generated from
+  `settings_list` metadata and written with `settings_set`.
 
 Not yet: 3D manipulation, gizmos, painting, per-object overrides, preview of sliced
 toolpaths (the gcode download is the preview for now), multiple users.

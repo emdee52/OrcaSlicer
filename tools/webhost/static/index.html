@@ -44,20 +44,39 @@
   </section>
 
   <section id="settings" class="pane wide">
-    <h2>Settings</h2>
-    <div class="row" id="types">
-      <button data-type="process" class="on">Process</button>
-      <button data-type="printer">Printer</button>
-      <button data-type="filament">Filament 1</button>
+    <div id="presets"></div>
+    <div id="tabs" class="tabs"></div>
+    <div class="row searchrow">
+      <input id="search" type="search" placeholder="Search in preset" autocomplete="off">
+      <select id="mode" title="Settings visibility">
+        <option value="simple">Simple</option>
+        <option value="advanced">Advanced</option>
+        <option value="expert" selected>Expert</option>
+      </select>
     </div>
-    <div class="row"><select id="page"></select></div>
     <div id="rows" class="rows"></div>
+    <div class="presetfoot">
+      <button id="presave">Save preset</button>
+      <button id="predel" disabled>Delete</button>
+    </div>
   </section>
 </main>
 
 <div id="dialog" class="dialog" hidden>
   <div id="dialogText"></div>
   <div id="dialogButtons" class="row"></div>
+</div>
+
+<div id="savedlg" class="dialog" hidden>
+  <div style="margin-bottom:8px">Save the edited preset as</div>
+  <input id="savename" type="text">
+  <label class="row" style="margin:8px 0">
+    <input id="savereplace" type="checkbox"> Replace it if it exists
+  </label>
+  <div class="row">
+    <button id="saveok" class="primary">Save</button>
+    <button id="savecancel">Cancel</button>
+  </div>
 </div>
 
 <script src="/app.js"></script>
